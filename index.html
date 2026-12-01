@@ -4,24 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pegfall</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 8px; color: #fff;
-         font: 16px "Trebuchet MS", system-ui, sans-serif;
-         background: radial-gradient(circle at 50% 0, #6a4fb0, #231845 60%, #100b24);
-         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-  nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-  button { font: bold 15px "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer;
-           padding: 7px 16px; border-radius: 99px; border: 2px solid #ffd76a; text-shadow: 0 1px 2px #0008;
-           background: linear-gradient(#ff8fc4, #d13f8c 55%, #a8246c); box-shadow: 0 3px 0 #5c1240; }
-  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #5c1240; }
-  canvas { width: min(100%, 1100px, calc((100dvh - 70px) * 1000 / 736)); aspect-ratio: 1000 / 736;
-           border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 10px 40px #000a; }
-  dialog { color: #fff; text-align: center; border: 5px solid #ffd76a; border-radius: 24px;
-           background: linear-gradient(#4b6fe0, #25327e); max-width: 360px; }
-  dialog::backdrop { background: #0006; }
-  dialog h2 { margin: 4px; font-size: 28px; text-shadow: 0 3px 0 #0006; }
+         font: 500 16px "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+         background: radial-gradient(ellipse at 50% -10%, #5a2a8a, #24103f 55%, #0b0518);
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .02em;
+           padding: 8px 20px; border-radius: 99px; border: 2px solid #2a1204; text-shadow: 0 2px 0 #4a0f3c;
+           background: linear-gradient(#ffffff40, #ffffff00 50%) border-box, linear-gradient(#c0378f, #7a1660) padding-box;
+           box-shadow: inset 0 0 0 2px #f2c453, inset 0 3px 0 #ffffff55, 0 4px 0 #2a1204, 0 8px 16px #0008;
+           transition: filter .15s, transform .05s; }
+  button:hover { filter: brightness(1.12); }
+  button:active { transform: translateY(3px); box-shadow: inset 0 0 0 2px #f2c453, 0 1px 0 #2a1204, 0 3px 8px #0008; }
+  button:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
+  canvas { width: min(100%, 1100px, calc((100dvh - 76px) * 1000 / 736)); aspect-ratio: 1000 / 736;
+           border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0008, 0 20px 60px #000c; }
+  dialog { color: #fff; text-align: center; border: 3px solid #2a1204; border-radius: 26px; padding: 18px 22px;
+           background: linear-gradient(#ffffff26, #ffffff00 40%), linear-gradient(160deg, #8a2470, #3a0a30);
+           box-shadow: inset 0 0 0 4px #f2c453, inset 0 0 0 6px #2a1204, 0 24px 60px #000c; max-width: 360px; }
+  dialog::backdrop { background: #0b0518b0; backdrop-filter: blur(3px); }
+  dialog h2 { margin: 4px; font-size: 32px; font-weight: 700; color: #ffe14d; text-shadow: 0 3px 0 #2a1204, 0 0 18px #ffb02e88; }
   dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
-               background: #0004; padding: 10px; border-radius: 10px; font-size: 13px; }
+               background: #0006; box-shadow: inset 0 2px 6px #000a; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
@@ -52,7 +59,8 @@
 <script src="audio.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const canvas = $('c'), ctx = canvas.getContext('2d');
+const canvas = $('c');
+let ctx = canvas.getContext('2d'); // swapped briefly while painting the cached frame
 const VW = 1000, VH = 736, FX = 100, FY = 108; // canvas size and play-field offset
 const MAX_ANGLE = 1.45;
 const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets the same day
@@ -190,13 +198,15 @@ function handleEvents() {
   }
 }
 
+const FONT = '"Fredoka", "Trebuchet MS", system-ui, sans-serif';
 function text(str, x, y, size, color = '#fff', align = 'center') {
-  ctx.font = `bold ${size}px "Trebuchet MS", system-ui, sans-serif`;
+  ctx.font = `600 ${size}px ${FONT}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(3, size / 6);
-  ctx.strokeStyle = '#1b1240cc';
+  ctx.lineWidth = Math.max(3, size / 5);
+  ctx.strokeStyle = '#1b1240';
+  ctx.strokeText(str, x, y + Math.max(1.5, size / 12)); // extruded drop
   ctx.strokeText(str, x, y);
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
@@ -213,93 +223,186 @@ function box(x, y, w, h, r, fill, edge, line = 3) {
   ctx.stroke();
 }
 
+const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, '#fff8d6', '#f2c453', '#a8701c', '#ffe9a0', '#7a4a0e');
+
+// Polished gold trim: dark bed, metal band, specular line.
+function goldRim(x, y, w, h, r, line) {
+  box(x, y, w, h, r, 'transparent', '#2a1204', line + 3);
+  box(x, y, w, h, r, 'transparent', brass(y - line, y + h + line), line);
+  box(x, y - line * 0.25, w, h, r, 'transparent', '#fff6d055', 1);
+}
+
+function gloss(x, y, w, h, r) {
+  box(x + 4, y + 3, w - 8, h * 0.45, r, gradient(ctx, 0, y, 0, y + h * 0.45, '#ffffff38', '#ffffff00'));
+}
+
 function badge(x, y, r) {
-  disc(ctx, x, y + 3, r + 9, '#0005');
-  disc(ctx, x, y, r + 9, gradient(ctx, x - r, y - r, x + r, y + r, '#fff6c8', '#d99a2b', '#fff0a8', '#8a5410'));
-  disc(ctx, x, y, r + 2, '#3a1f4d');
-  disc(ctx, x, y, r, radial(ctx, x, y, r, '#a8dcff', '#2f55c8', '#111a52'));
-  oval(ctx, x - r * 0.2, y - r * 0.55, r * 0.55, r * 0.25, '#ffffff55', -0.3);
+  disc(ctx, x, y + 4, r + 10, '#0006');
+  disc(ctx, x, y, r + 10, '#2a1204');
+  disc(ctx, x, y, r + 9, gradient(ctx, x - r, y - r, x + r, y + r, '#fff8d6', '#e0a732', '#fff0a8', '#7a4a0e'));
+  disc(ctx, x, y, r + 3, gradient(ctx, x, y - r, x, y + r, '#7a4a0e', '#ffe9a0')); // inner bevel
+  disc(ctx, x, y, r + 1, '#120626');
+  disc(ctx, x, y, r, radial(ctx, x, y, r, '#8fd0ff', '#2f55c8', '#0c1240'));
+  oval(ctx, x - r * 0.15, y - r * 0.55, r * 0.62, r * 0.28, gradient(ctx, 0, y - r * 0.8, 0, y - r * 0.3, '#ffffff90', '#ffffff10'), -0.2);
 }
 
-const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, '#fff6c8', '#e0a732', '#fff0a8', '#8a5410');
-
-// Glass tube with brass caps, for the ball stack and fever meter.
+// Glass tube with gold caps, for the ball stack and fever meter.
 function tube(x) {
-  box(x - 23, 196, 46, 450, 22, brass(196, 646), '#6b3a10', 2);
-  box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#120a2a', '#3b2a68', '#120a2a'));
-  for (const y of [196, 634]) box(x - 27, y, 54, 14, 6, brass(y, y + 14), '#6b3a10', 2);
+  box(x - 24, 196, 48, 450, 23, brass(196, 646), '#2a1204', 2);
+  box(x - 18, 205, 36, 432, 16, '#0a0418');
+  box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#05020d', '#2a1d52', '#3b2a68', '#05020d'));
+  for (const y of [192, 632]) {
+    box(x - 28, y, 56, 18, 7, brass(y, y + 18), '#2a1204', 2);
+    box(x - 24, y + 3, 48, 4, 2, '#ffffff50');
+  }
 }
 
-const shine = x => box(x - 13, 214, 6, 414, 3, '#ffffff30');
+const shine = x => {
+  box(x - 14, 214, 7, 414, 4, gradient(ctx, x - 14, 0, x - 7, 0, '#ffffff10', '#ffffff55', '#ffffff10'));
+  box(x + 9, 220, 3, 400, 2, '#ffffff18');
+};
 
 function rivet(x, y) {
-  disc(ctx, x, y, 5, '#6b3a10');
-  disc(ctx, x, y, 4, radial(ctx, x, y, 4, '#ffffff', '#ffd76a', '#8a5410'));
+  disc(ctx, x + 0.5, y + 1.5, 5, '#0006');
+  disc(ctx, x, y, 5, '#2a1204');
+  disc(ctx, x, y, 4, radial(ctx, x, y, 4, '#ffffff', '#ffd76a', '#7a4a0e'));
 }
 
-function drawFrame() {
-  box(0, 0, VW, VH, 22, gradient(ctx, 0, 0, VW, VH, '#ffc2e2', '#e0559f', '#b23a8c', '#e86bb0', '#7c2468'));
-  box(5, 5, VW - 10, VH - 10, 18, 'transparent', brass(0, VH), 5);
-  for (const x of [8, VW - 92]) box(x, 96, 84, VH - 130, 30, '#ffffff1c', '#ffd1ec88', 2); // side panels
-  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#ff9fd0', '#a82f80'), brass(8, 92), 4); // header
-  // bevelled brass surround for the play field
-  box(FX - 13, FY - 13, W + 26, H + 26, 18, brass(FY - 13, FY + H + 13), '#6b3a10', 2);
-  box(FX - 4, FY - 4, W + 8, H + 8, 8, '#3a1f4d');
-  for (let x = FX + 40; x < FX + W; x += 80) { rivet(x, FY - 8.5); rivet(x, FY + H + 8.5); }
-  for (let y = FY + 40; y < FY + H; y += 80) { rivet(FX - 8.5, y); rivet(FX + W + 8.5, y); }
-  for (const [x, y] of [[32, 30], [VW - 32, 30], [322, 52], [678, 52], [30, VH - 26], [VW - 30, VH - 26]]) {
-    for (const [dx, dy, a] of [[-17, 9, -0.5], [17, 9, 0.5], [0, -18, 1.57]]) oval(ctx, x + dx, y + dy, 11, 5, '#4fae4a', a);
-    flower(ctx, x, y, 17, '#ffd1e8', '#ffcc33', clock * 0.4);
-  }
+function gem(x, y, r, hue) {
+  for (const a of [-0.6, 0.6, Math.PI / 2]) // gold leaves
+    oval(ctx, x + Math.cos(a + Math.PI / 2) * r * 1.3, y + Math.sin(a + Math.PI / 2) * r * 1.3, r * 0.95, r * 0.4,
+      gradient(ctx, x, y, x, y + r * 2, '#fff0a8', '#a8701c'), a + Math.PI / 2);
+  disc(ctx, x, y + 2, r + 4, '#0006');
+  disc(ctx, x, y, r + 4, '#2a1204');
+  disc(ctx, x, y, r + 3, gradient(ctx, x - r, y - r, x + r, y + r, '#fff8d6', '#c98a24', '#fff0a8', '#7a4a0e'));
+  disc(ctx, x, y, r, radial(ctx, x, y, r, `hsl(${hue} 100% 92%)`, `hsl(${hue} 85% 55%)`, `hsl(${hue} 90% 18%)`));
+  oval(ctx, x - r * 0.3, y - r * 0.4, r * 0.4, r * 0.22, '#ffffffcc', -0.5);
+}
 
-  // score plates
-  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, 'YOUR BEST', best]]) {
-    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#3f7cf0', '#14246e'), '#ffd76a', 4);
-    text(label, x + 24, 44, 13, '#bfe0ff', 'left');
-    text(value.toLocaleString(), x + 158, 63, 23, '#fff', 'right');
+// Everything that never changes is painted once into frameArt.
+const frameArt = Object.assign(document.createElement('canvas'), { width: VW, height: VH });
+function paintFrame() {
+  const main = ctx;
+  ctx = frameArt.getContext('2d');
+  // lacquered wood
+  box(0, 0, VW, VH, 22, gradient(ctx, 0, 0, VW * 0.4, VH, '#8a2470', '#521043', '#74195e', '#3a0a30'));
+  ctx.save();
+  ctx.clip();
+  for (let i = 0; i < 160; i++) {
+    const y = Math.random() * VH, amp = 2 + Math.random() * 6, f = 0.004 + Math.random() * 0.01, ph = Math.random() * 7;
+    ctx.strokeStyle = i % 3 ? '#00000018' : '#ffb0e00c';
+    ctx.lineWidth = 0.6 + Math.random() * 2;
+    ctx.beginPath();
+    for (let x = 0; x <= VW; x += 20) ctx.lineTo(x, y + Math.sin(x * f + ph) * amp);
+    ctx.stroke();
   }
-  text(title(), 200, 14, 13);
+  ctx.restore();
+  gloss(0, 0, VW, VH * 0.6, 22);
+  goldRim(5, 5, VW - 10, VH - 10, 18, 4);
+
+  for (const x of [8, VW - 92]) { // recessed side panels
+    box(x, 96, 84, VH - 130, 30, gradient(ctx, 0, 96, 0, VH, '#1a0418cc', '#2e0a28cc'));
+    box(x + 2, 98, 80, VH - 134, 28, 'transparent', '#0007', 4);
+    goldRim(x, 96, 84, VH - 130, 30, 2);
+  }
+  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#b03a90', '#6a1456', '#3a0a30')); // header
+  gloss(14, 8, VW - 28, 84, 26);
+  goldRim(14, 8, VW - 28, 84, 30, 3);
+
+  // gold surround for the play field
+  box(FX - 17, FY - 17, W + 34, H + 34, 22, '#0008');
+  goldRim(FX - 10, FY - 10, W + 20, H + 20, 14, 10);
+  box(FX - 3, FY - 3, W + 6, H + 6, 6, '#12051a');
+  for (let x = FX + 40; x < FX + W; x += 80) { rivet(x, FY - 10); rivet(x, FY + H + 10); }
+  for (let y = FY + 40; y < FY + H; y += 80) { rivet(FX - 10, y); rivet(FX + W + 10, y); }
+  for (const [x, y, hue] of [[34, 34, 330], [VW - 34, 34, 330], [322, 54, 190], [678, 54, 190], [34, VH - 28, 45], [VW - 34, VH - 28, 45]])
+    gem(x, y, 9, hue);
+
+  for (const x of [110, 710]) { // score plates: dark glass in gold
+    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#0a1238', '#1c3c96', '#2a58c8'));
+    box(x + 2, 30, 176, 50, 25, 'transparent', '#0008', 4);
+    gloss(x, 28, 180, 54, 22);
+    goldRim(x, 28, 180, 54, 27, 3);
+  }
+  tube(46);
+  tube(VW - 46);
+  badge(46, 156, 28);
+  badge(VW - 46, 156, 28);
+
+  const img = ctx.getImageData(0, 0, VW, VH), d = img.data; // fine grain so fills don't look flat
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  ctx.putImageData(img, 0, 0);
+  ctx = main;
+}
+
+// Inner shadow and a faint glass glare over the play field.
+const fieldShade = Object.assign(document.createElement('canvas'), { width: W, height: H });
+{
+  const c = fieldShade.getContext('2d');
+  c.shadowColor = '#000c';
+  c.shadowBlur = 30;
+  c.lineWidth = 60;
+  c.strokeRect(-30, -30, W + 60, H + 60);
+  c.shadowColor = 'transparent';
+  c.fillStyle = gradient(c, 0, 0, W * 0.5, H * 0.5, '#ffffff16', '#ffffff00');
+  c.beginPath();
+  c.moveTo(0, 0); c.lineTo(W * 0.65, 0); c.lineTo(0, H * 0.75);
+  c.fill();
+}
+
+const goldText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#fffbe0', '#ffe14d', '#ff9f1a');
+
+function drawFrame() {
+  ctx.clearRect(0, 0, VW, VH);
+  ctx.drawImage(frameArt, 0, 0);
+  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, 'YOUR BEST', best]]) {
+    text(label, x + 24, 44, 13, '#9fd0ff', 'left');
+    text(value.toLocaleString(), x + 158, 63, 24, goldText(63, 24), 'right');
+  }
+  text(title(), 200, 14, 13, '#ffe9f6');
   const who = CHARACTERS[g.power];
-  text(`${who.name} · ${who.power}`, 800, 14, 13);
+  text(`${who.name} · ${who.power}`, 800, 14, 13, '#ffe9f6');
 
   // left: balls remaining
-  text('BALLS', 46, 112, 14);
-  badge(46, 156, 28);
+  text('BALLS', 46, 112, 14, '#ffe9a0');
   text(g.ballsLeft, 46, 158, 30, '#8dff6a');
-  tube(46);
-  for (let i = 0; i < Math.min(g.ballsLeft, 23); i++)
-    disc(ctx, 46, 622 - i * 18, 9, radial(ctx, 46, 622 - i * 18, 9, '#ffffff', '#cfd6e6', '#4a5270'));
+  for (let i = 0; i < Math.min(g.ballsLeft, 23); i++) drawBall(ctx, 46, 620 - i * 18);
   shine(46);
 
   // right: fever meter fills as oranges are cleared
   const x = VW - 46, frac = g.orangeHit / g.totalOrange;
-  text('FEVER', x, 112, 14);
-  badge(x, 156, 28);
-  text(`×${multiplier(g)}`, x, 158, 24, '#ffe14d');
-  tube(x);
+  text('FEVER', x, 112, 14, '#ffe9a0');
+  text(`×${multiplier(g)}`, x, 158, 24, goldText(158, 24));
   for (let i = 0; i < 25; i++) {
-    if ((i + 0.5) / 25 <= frac) box(x - 13, 617 - i * 16.6, 26, 14, 4, `hsl(${14 + i * 1.6} 100% ${52 + i}%)`);
+    if ((i + 0.5) / 25 > frac) continue;
+    const y = 617 - i * 16.6, hue = 14 + i * 1.6;
+    box(x - 14, y, 28, 14, 5, gradient(ctx, 0, y, 0, y + 14, `hsl(${hue} 100% 75%)`, `hsl(${hue} 100% 52%)`, `hsl(${hue} 100% 32%)`));
+    box(x - 11, y + 2, 22, 3.5, 2, '#ffffff80');
   }
-  for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']])
+  for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']]) {
+    box(x - 17, 638 - at * 415, 34, 2, 1, '#ffe9a088');
     text(label, x, 631 - at * 415, 14);
+  }
   shine(x);
-  text(`${g.totalOrange - g.orangeHit} orange`, x, 658, 13, '#ffc27a');
+  text(`${g.totalOrange - g.orangeHit} orange`, x, 662, 13, '#ffc27a');
 
   // status line under the board
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
     g.wide && 'Big Basket'].filter(Boolean).join(' · ');
-  text(effects || `Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14);
+  text(effects || `Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, '#ffe9f6');
 }
 
-// Power name curved over the top of the character medallion.
+// Power name on a ribbon curved over the top of the character medallion.
 function banner(str, x, y, r) {
   const step = 9 / r, start = -((str.length - 1) / 2) * step;
-  ctx.strokeStyle = '#8a1f6a';
-  ctx.lineWidth = 16;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(x, y, r, -Math.PI / 2 + start, -Math.PI / 2 - start);
-  ctx.stroke();
+  for (const [color, width, dr] of [['#2a1204', 21, 0], ['#e0a732', 19, 0], ['#7a1660', 15, 0], ['#c0378f', 5, -4]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(x, y, r + dr, -Math.PI / 2 + start, -Math.PI / 2 - start);
+    ctx.stroke();
+  }
   [...str].forEach((ch, i) => {
     ctx.save();
     ctx.translate(x, y);
@@ -314,12 +417,14 @@ function drawLauncher() {
   ctx.save(); // nozzle
   ctx.translate(x, y - 20);
   ctx.rotate(-angle);
-  box(-12, 0, 24, 52, 8, gradient(ctx, -12, 0, 12, 0, '#8a5a12', '#ffe58a', '#8a5a12'), '#5c3a08', 2);
-  box(-15, 44, 30, 10, 4, '#ffd76a', '#5c3a08', 2);
+  box(-13, 0, 26, 52, 9, '#2a1204');
+  box(-12, 0, 24, 52, 8, gradient(ctx, -12, 0, 12, 0, '#6a4008', '#ffe58a', '#fff8d6', '#c98a24', '#5a3406'));
+  box(-16, 44, 32, 11, 4, gradient(ctx, -16, 0, 16, 0, '#7a4a0e', '#fff0a8', '#a8701c'), '#2a1204', 2);
   ctx.restore();
-  for (let i = 0; i < 14; i++) { // petal ring around the character
-    const a = (i / 14) * 7 + clock * 0.15;
-    oval(ctx, x + Math.cos(a) * 50, 56 + Math.sin(a) * 50, 15, 10, i % 2 ? '#ffb02e' : '#ffd84a', a);
+  for (let i = 0; i < 16; i++) { // sunburst petals around the character
+    const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 52, py = 56 + Math.sin(a) * 52;
+    oval(ctx, px, py + 2, 16, 9, '#0004', a);
+    oval(ctx, px, py, 16, 9, radial(ctx, px, py, 16, '#fff6c8', i % 2 ? '#ffb02e' : '#ffd84a', '#c96a08'), a);
   }
   badge(x, 58, 40);
   drawCharacter(ctx, g.power, x, 62, 34, Math.sin(angle), clock);
@@ -341,7 +446,11 @@ function drawField() {
     for (let i = 0; i < (g.guide ? 720 : 240) && ghost.y < H && bounces; i++) {
       if (moveBall(ghost, g.fire ? [] : g.pegs, STEP) && !cooling) { bounces--; cooling = 12; }
       if (cooling) cooling--;
-      if (i % 10 === 0) disc(ctx, ghost.x, ghost.y, 2.5, '#ffffffcc');
+      if (i % 10 === 0) {
+        const fade = 1 - i / (g.guide ? 720 : 240);
+        disc(ctx, ghost.x, ghost.y, 4.5, `rgba(255,240,180,${0.25 * fade})`);
+        disc(ctx, ghost.x, ghost.y, 2.4, `rgba(255,255,255,${0.95 * fade})`);
+      }
     }
   }
 
@@ -358,7 +467,14 @@ function drawField() {
 
   drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
 
-  for (const s of sparks) disc(ctx, s.x, s.y, 3 * (1 - s.age / 0.8), s.color);
+  ctx.drawImage(fieldShade, 0, 0);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const s of sparks) {
+    const k = 1 - s.age / 0.8;
+    disc(ctx, s.x, s.y, 7 * k, s.color.replace(')', ' / 0.25)'));
+    disc(ctx, s.x, s.y, 2.6 * k, s.color);
+  }
+  ctx.globalCompositeOperation = 'source-over';
   for (const p of popups) text(p.text, p.x, p.y - 12 - p.age * 35, 15, p.color);
 
   if (g.fever) {
@@ -370,7 +486,10 @@ function drawField() {
       ctx.stroke();
     }
   }
-  if (g.message) text(g.message, W / 2, g.fever ? 260 : 530, g.fever ? 58 : 28, '#ffe14d');
+  if (g.message) {
+    const y = g.fever ? 260 : 530, size = g.fever ? 58 : 28;
+    text(g.message, W / 2, y, size, goldText(y, size));
+  }
   ctx.restore();
 }
 
@@ -412,6 +531,7 @@ $('retry').onclick = $('again').onclick = start;
 $('share').onclick = share;
 onpopstate = load;
 muteLabel();
+paintFrame();
 load();
 requestAnimationFrame(frame);
 </script>
