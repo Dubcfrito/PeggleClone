@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pegfall</title>
+<style>
+  body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 8px; color: #fff;
+         font: 16px "Trebuchet MS", system-ui, sans-serif;
+         background: radial-gradient(circle at 50% 0, #6a4fb0, #231845 60%, #100b24);
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button { font: bold 15px "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer;
+           padding: 7px 16px; border-radius: 99px; border: 2px solid #ffd76a; text-shadow: 0 1px 2px #0008;
+           background: linear-gradient(#ff8fc4, #d13f8c 55%, #a8246c); box-shadow: 0 3px 0 #5c1240; }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #5c1240; }
+  canvas { width: min(100%, 1100px, calc((100dvh - 70px) * 1000 / 736)); aspect-ratio: 1000 / 736;
+           border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 10px 40px #000a; }
+  dialog { color: #fff; text-align: center; border: 5px solid #ffd76a; border-radius: 24px;
+           background: linear-gradient(#4b6fe0, #25327e); max-width: 360px; }
+  dialog::backdrop { background: #0006; }
+  dialog h2 { margin: 4px; font-size: 28px; text-shadow: 0 3px 0 #0006; }
+  dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
+               background: #0004; padding: 10px; border-radius: 10px; font-size: 13px; }
+  dialog button { margin: 3px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<canvas id="c" width="1000" height="736" tabindex="0"
+  aria-label="Game board. Left and right arrows aim, space shoots."></canvas>
+<nav>
+  <button id="daily">Daily challenge</button>
+  <button id="random">Random level</button>
+  <button id="retry">Restart</button>
+  <button id="mute"></button>
+</nav>
+<div id="status" class="sr" aria-live="polite"></div>
+
+<dialog id="end">
+  <h2 id="endTitle"></h2>
+  <canvas id="hero" width="120" height="120" style="width:120px;height:120px;box-shadow:none;cursor:default" aria-hidden="true"></canvas>
+  <pre id="shareBox"></pre>
+  <p id="best"></p>
+  <button id="share">Share score</button>
+  <button id="again">Play again</button>
+  <button id="next">Random level</button>
+</dialog>
+
+<script src="game.js"></script>
+<script src="art.js"></script>
+<script src="audio.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const VW = 1000, VH = 736, FX = 100, FY = 108; // canvas size and play-field offset
+const MAX_ANGLE = 1.45;
+const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets the same day
+const scenery = Object.assign(document.createElement('canvas'), { width: W, height: H });
+
+let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
+
+// URL is the source of truth: ?daily=YYYY-MM-DD or ?level=SEED, nothing = today's daily.
+function load() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('level')) {
+    mode = 'level';
+    seed = q.get('level').slice(0, 20);
+  } else {
+    mode = 'daily';
+    const d = q.get('daily');
+    // Future dates are refused so tomorrow's board can't be practised.
+    seed = /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today() ? d : today();
+  }
+  start();
+}
+
+const key = () => `pegfall:${mode}:${seed}`;
+const saved = () => {
+  try { return JSON.parse(localStorage.getItem(key())) || { best: 0, tries: 0 }; } catch { return { best: 0, tries: 0 }; }
+};
+
+// Drawn scenery shows at once; backgrounds/1.jpg to 6.jpg replace it when present.
+const BACKGROUND_COUNT = 6;
+let sceneryFor = '';
+function loadScenery() {
+  const id = sceneryFor = `art-${mode}${seed}`, c = scenery.getContext('2d'), rng = makeRng(id);
+  paintScenery(c, rng);
+  const img = new Image();
+  img.onload = () => {
+    if (sceneryFor !== id) return; // a newer level started while loading
+    const scale = Math.max(W / img.width, H / img.height); // cover, centred
+    c.drawImage(img, (W - img.width * scale) / 2, (H - img.height * scale) / 2, img.width * scale, img.height * scale);
+    c.fillStyle = '#00002040'; // dim so pegs stand out
+    c.fillRect(0, 0, W, H);
+  };
+  img.src = `backgrounds/${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`;
+}
+
+function start() {
+  g = createGame(`${mode}-${seed}`);
+  loadScenery();
+  ended = false;
+  angle = 0;
+  popups = [];
+  sparks = [];
+  best = saved().best;
+  if ($('end').open) $('end').close();
+}
+
+function go(query) {
+  history.pushState(null, '', query);
+  load();
+}
+
+const title = () => mode === 'daily' ? `Daily ${seed}` : `Level ${seed}`;
+
+// ponytail: scores live in this browser only; add a server endpoint if you want a leaderboard.
+function record() {
+  const r = saved();
+  r.tries++;
+  r.best = best = Math.max(r.best, g.score);
+  try { localStorage.setItem(key(), JSON.stringify(r)); } catch {}
+  return r;
+}
+
+let shareMessage = '';
+function finish() {
+  ended = true;
+  const r = record();
+  const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}`;
+  shareMessage = shareText(g, `${title()} (try #${r.tries})`, url);
+  $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
+  $('shareBox').textContent = shareMessage;
+  $('best').textContent = `Your best here: ${r.best.toLocaleString()}`;
+  $('share').textContent = 'Share score';
+  const hero = $('hero').getContext('2d');
+  hero.clearRect(0, 0, 120, 120);
+  drawCharacter(hero, g.power, 60, 62, 48);
+  $('end').showModal();
+}
+
+async function share() {
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      await navigator.share({ text: shareMessage });
+    } else {
+      await navigator.clipboard.writeText(shareMessage);
+      $('share').textContent = 'Copied!';
+    }
+  } catch (e) {
+    // Clipboard needs HTTPS or localhost; fall back to selecting the text.
+    if (e.name !== 'AbortError') {
+      getSelection().selectAllChildren($('shareBox'));
+      $('share').textContent = 'Press Ctrl+C to copy';
+    }
+  }
+}
+
+const clamp = a => Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a));
+function aim(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * VW / r.width - FX - LAUNCHER.x;
+  const y = (e.clientY - r.top) * VH / r.height - FY - LAUNCHER.y;
+  angle = clamp(Math.atan2(x, Math.max(y, 1)));
+}
+canvas.onpointermove = aim;
+canvas.onpointerdown = e => { unlockAudio(); canvas.setPointerCapture(e.pointerId); aim(e); };
+canvas.onpointerup = e => { if (e.button === 0) { unlockAudio(); aim(e); shoot(g, angle); } };
+canvas.onkeydown = e => {
+  const turn = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (turn) angle = clamp(angle + turn * (e.shiftKey ? 0.005 : 0.03));
+  else if (e.key === ' ') { unlockAudio(); shoot(g, angle); }
+  else return;
+  e.preventDefault();
+};
+
+function handleEvents() {
+  for (const e of g.events.splice(0)) {
+    SOUNDS[e.type]?.(e);
+    if (e.type === 'hit') popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
+    if (['hit', 'power', 'bucket', 'fever'].includes(e.type)) {
+      const n = e.type === 'hit' ? 5 : 30;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 7, v = 40 + Math.random() * (n > 5 ? 260 : 90);
+        sparks.push({ x: e.x ?? W / 2, y: e.y ?? H / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0,
+          color: `hsl(${Math.random() * 360} 95% 72%)` });
+      }
+    }
+  }
+}
+
+function text(str, x, y, size, color = '#fff', align = 'center') {
+  ctx.font = `bold ${size}px "Trebuchet MS", system-ui, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(3, size / 6);
+  ctx.strokeStyle = '#1b1240cc';
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+}
+
+function box(x, y, w, h, r, fill, edge, line = 3) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (!edge) return;
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = line;
+  ctx.stroke();
+}
+
+function badge(x, y, r) {
+  disc(ctx, x, y + 3, r + 9, '#0005');
+  disc(ctx, x, y, r + 9, gradient(ctx, x - r, y - r, x + r, y + r, '#fff6c8', '#d99a2b', '#fff0a8', '#8a5410'));
+  disc(ctx, x, y, r + 2, '#3a1f4d');
+  disc(ctx, x, y, r, radial(ctx, x, y, r, '#a8dcff', '#2f55c8', '#111a52'));
+  oval(ctx, x - r * 0.2, y - r * 0.55, r * 0.55, r * 0.25, '#ffffff55', -0.3);
+}
+
+const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, '#fff6c8', '#e0a732', '#fff0a8', '#8a5410');
+
+// Glass tube with brass caps, for the ball stack and fever meter.
+function tube(x) {
+  box(x - 23, 196, 46, 450, 22, brass(196, 646), '#6b3a10', 2);
+  box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#120a2a', '#3b2a68', '#120a2a'));
+  for (const y of [196, 634]) box(x - 27, y, 54, 14, 6, brass(y, y + 14), '#6b3a10', 2);
+}
+
+const shine = x => box(x - 13, 214, 6, 414, 3, '#ffffff30');
+
+function rivet(x, y) {
+  disc(ctx, x, y, 5, '#6b3a10');
+  disc(ctx, x, y, 4, radial(ctx, x, y, 4, '#ffffff', '#ffd76a', '#8a5410'));
+}
+
+function drawFrame() {
+  box(0, 0, VW, VH, 22, gradient(ctx, 0, 0, VW, VH, '#ffc2e2', '#e0559f', '#b23a8c', '#e86bb0', '#7c2468'));
+  box(5, 5, VW - 10, VH - 10, 18, 'transparent', brass(0, VH), 5);
+  for (const x of [8, VW - 92]) box(x, 96, 84, VH - 130, 30, '#ffffff1c', '#ffd1ec88', 2); // side panels
+  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#ff9fd0', '#a82f80'), brass(8, 92), 4); // header
+  // bevelled brass surround for the play field
+  box(FX - 13, FY - 13, W + 26, H + 26, 18, brass(FY - 13, FY + H + 13), '#6b3a10', 2);
+  box(FX - 4, FY - 4, W + 8, H + 8, 8, '#3a1f4d');
+  for (let x = FX + 40; x < FX + W; x += 80) { rivet(x, FY - 8.5); rivet(x, FY + H + 8.5); }
+  for (let y = FY + 40; y < FY + H; y += 80) { rivet(FX - 8.5, y); rivet(FX + W + 8.5, y); }
+  for (const [x, y] of [[32, 30], [VW - 32, 30], [322, 52], [678, 52], [30, VH - 26], [VW - 30, VH - 26]]) {
+    for (const [dx, dy, a] of [[-17, 9, -0.5], [17, 9, 0.5], [0, -18, 1.57]]) oval(ctx, x + dx, y + dy, 11, 5, '#4fae4a', a);
+    flower(ctx, x, y, 17, '#ffd1e8', '#ffcc33', clock * 0.4);
+  }
+
+  // score plates
+  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, 'YOUR BEST', best]]) {
+    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#3f7cf0', '#14246e'), '#ffd76a', 4);
+    text(label, x + 24, 44, 13, '#bfe0ff', 'left');
+    text(value.toLocaleString(), x + 158, 63, 23, '#fff', 'right');
+  }
+  text(title(), 200, 14, 13);
+  const who = CHARACTERS[g.power];
+  text(`${who.name} · ${who.power}`, 800, 14, 13);
+
+  // left: balls remaining
+  text('BALLS', 46, 112, 14);
+  badge(46, 156, 28);
+  text(g.ballsLeft, 46, 158, 30, '#8dff6a');
+  tube(46);
+  for (let i = 0; i < Math.min(g.ballsLeft, 23); i++)
+    disc(ctx, 46, 622 - i * 18, 9, radial(ctx, 46, 622 - i * 18, 9, '#ffffff', '#cfd6e6', '#4a5270'));
+  shine(46);
+
+  // right: fever meter fills as oranges are cleared
+  const x = VW - 46, frac = g.orangeHit / g.totalOrange;
+  text('FEVER', x, 112, 14);
+  badge(x, 156, 28);
+  text(`×${multiplier(g)}`, x, 158, 24, '#ffe14d');
+  tube(x);
+  for (let i = 0; i < 25; i++) {
+    if ((i + 0.5) / 25 <= frac) box(x - 13, 617 - i * 16.6, 26, 14, 4, `hsl(${14 + i * 1.6} 100% ${52 + i}%)`);
+  }
+  for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']])
+    text(label, x, 631 - at * 415, 14);
+  shine(x);
+  text(`${g.totalOrange - g.orangeHit} orange`, x, 658, 13, '#ffc27a');
+
+  // status line under the board
+  const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
+    g.wide && 'Big Basket'].filter(Boolean).join(' · ');
+  text(effects || `Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14);
+}
+
+// Power name curved over the top of the character medallion.
+function banner(str, x, y, r) {
+  const step = 9 / r, start = -((str.length - 1) / 2) * step;
+  ctx.strokeStyle = '#8a1f6a';
+  ctx.lineWidth = 16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x, y, r, -Math.PI / 2 + start, -Math.PI / 2 - start);
+  ctx.stroke();
+  [...str].forEach((ch, i) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(start + i * step);
+    text(ch, 0, -r, 11, '#ffe9a0');
+    ctx.restore();
+  });
+}
+
+function drawLauncher() {
+  const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
+  ctx.save(); // nozzle
+  ctx.translate(x, y - 20);
+  ctx.rotate(-angle);
+  box(-12, 0, 24, 52, 8, gradient(ctx, -12, 0, 12, 0, '#8a5a12', '#ffe58a', '#8a5a12'), '#5c3a08', 2);
+  box(-15, 44, 30, 10, 4, '#ffd76a', '#5c3a08', 2);
+  ctx.restore();
+  for (let i = 0; i < 14; i++) { // petal ring around the character
+    const a = (i / 14) * 7 + clock * 0.15;
+    oval(ctx, x + Math.cos(a) * 50, 56 + Math.sin(a) * 50, 15, 10, i % 2 ? '#ffb02e' : '#ffd84a', a);
+  }
+  badge(x, 58, 40);
+  drawCharacter(ctx, g.power, x, 62, 34, Math.sin(angle), clock);
+  banner(CHARACTERS[g.power].power.toUpperCase(), x, 58, 48);
+}
+
+function drawField() {
+  ctx.save();
+  ctx.translate(FX, FY);
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.clip();
+  ctx.drawImage(scenery, 0, 0);
+
+  if (g.state === 'aim') { // guide: stops at the first bounce unless Wise Eye is active
+    const [vx, vy] = launchVelocity(angle);
+    const ghost = newBall(LAUNCHER.x, LAUNCHER.y, vx, vy);
+    let bounces = g.guide ? 3 : 1, cooling = 0;
+    for (let i = 0; i < (g.guide ? 720 : 240) && ghost.y < H && bounces; i++) {
+      if (moveBall(ghost, g.fire ? [] : g.pegs, STEP) && !cooling) { bounces--; cooling = 12; }
+      if (cooling) cooling--;
+      if (i % 10 === 0) disc(ctx, ghost.x, ghost.y, 2.5, '#ffffffcc');
+    }
+  }
+
+  for (const p of g.pegs) drawPeg(ctx, p);
+
+  drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false);
+
+  for (const b of g.balls) {
+    if (b.fire) for (let i = 1; i <= 6; i++)
+      disc(ctx, b.x - b.vx * i * 0.006, b.y - b.vy * i * 0.006, BALL_R + 5 - i, `hsl(${50 - i * 8} 100% 55% / 0.6)`);
+    if (g.ghosts) disc(ctx, b.x, b.y, BALL_R + 6, '#bafff099');
+    drawBall(ctx, b.x, b.y, b.fire);
+  }
+
+  drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
+
+  for (const s of sparks) disc(ctx, s.x, s.y, 3 * (1 - s.age / 0.8), s.color);
+  for (const p of popups) text(p.text, p.x, p.y - 12 - p.age * 35, 15, p.color);
+
+  if (g.fever) {
+    for (let i = 0; i < 7; i++) {
+      ctx.strokeStyle = `hsl(${i * 45} 100% 65% / 0.45)`;
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.arc(W / 2, H + 40, 420 - i * 16, Math.PI, 0);
+      ctx.stroke();
+    }
+  }
+  if (g.message) text(g.message, W / 2, g.fever ? 260 : 530, g.fever ? 58 : 28, '#ffe14d');
+  ctx.restore();
+}
+
+function animate(dt) {
+  clock += dt;
+  for (const s of sparks) { s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; }
+  for (const p of popups) p.age += dt;
+  sparks = sparks.filter(s => s.age < 0.8);
+  popups = popups.filter(p => p.age < 0.9);
+}
+
+let spoken = '';
+function announce() {
+  const s = `${g.message} Score ${g.score}. ${g.ballsLeft} balls. ${g.totalOrange - g.orangeHit} orange pegs left.`;
+  if (g.state !== 'flying' && s !== spoken) $('status').textContent = spoken = s;
+}
+
+let last = performance.now(), pending = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
+  for (; pending >= STEP; pending -= STEP) step(g);
+  handleEvents();
+  animate(dt);
+  drawFrame();
+  drawField();
+  drawLauncher();
+  announce();
+  if (!ended && (g.state === 'won' || g.state === 'lost')) finish();
+  requestAnimationFrame(frame);
+}
+
+const muteLabel = () => { $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
+$('mute').onclick = () => { unlockAudio(); toggleMute(); muteLabel(); };
+$('daily').onclick = () => go('?daily=' + today());
+$('random').onclick = $('next').onclick = () => go('?level=' + Math.random().toString(36).slice(2, 8));
+$('retry').onclick = $('again').onclick = start;
+$('share').onclick = share;
+onpopstate = load;
+muteLabel();
+load();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
