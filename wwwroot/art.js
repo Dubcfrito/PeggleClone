@@ -331,6 +331,19 @@ function drawBucket(c, x, width, time, front) {
     rim(Math.PI, Math.PI * 2);
     return;
   }
+  for (const d of [-1, 1]) { // sloped wedges the ball bounces off
+    const t = [x + d * half, y, x + d * (half + WEDGE), y + WEDGE, x + d * half, y + WEDGE];
+    tri(c, metal, ...t);
+    c.lineCap = 'round';
+    for (const [color, line] of [['#08233a', 12], [metal, 9], ['#ffffffb0', 2]]) {
+      c.strokeStyle = color;
+      c.lineWidth = line;
+      c.beginPath();
+      c.moveTo(t[0], t[1] - (line === 2 ? 3 : 0));
+      c.lineTo(t[2], t[3] - (line === 2 ? 3 : 0));
+      c.stroke();
+    }
+  }
   path(c, metal, () => {
     c.moveTo(x - half, y + 1);
     c.ellipse(x, y, half, 9, 0, Math.PI, 0, true);
@@ -338,9 +351,10 @@ function drawBucket(c, x, width, time, front) {
     c.lineTo(x - half * 0.5, y + 34);
     c.bezierCurveTo(x - half * 0.7, y + 34, x - half + 2, y + 24, x - half, y + 1);
   });
-  path(c, '#08233acc', () => c.roundRect(x - 42, y + 13, 84, 15, 7));
+  const label = Math.min(84, width * 0.8);
+  path(c, '#08233acc', () => c.roundRect(x - label / 2, y + 13, label, 15, 7));
   c.fillStyle = `hsl(48 100% ${68 + Math.sin(time * 5) * 12}%)`;
-  c.font = 'bold 11px "Trebuchet MS", system-ui, sans-serif';
+  c.font = `bold ${width < 100 ? 9 : 11}px "Trebuchet MS", system-ui, sans-serif`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText('FREE BALL', x, y + 21);

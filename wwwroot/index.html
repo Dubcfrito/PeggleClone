@@ -30,6 +30,13 @@
   dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
                background: #0006; box-shadow: inset 0 2px 6px #000a; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
+  dialog h3 { margin: 10px 0 4px; font-size: 16px; color: #ffe9a0; }
+  dialog ol, dialog ul { list-style: none; margin: 0; padding: 0; text-align: left; min-width: 280px; }
+  dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; border-radius: 8px; }
+  dialog li:nth-child(odd) { background: #0003; }
+  dialog li.me { color: #ffe14d; }
+  dialog input { font: inherit; padding: 6px 12px; border-radius: 99px; border: 2px solid #2a1204; width: 150px; }
+  dialog li button { padding: 2px 12px; font-size: 13px; margin: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
 </head>
@@ -38,8 +45,11 @@
   aria-label="Game board. Left and right arrows aim, space shoots."></canvas>
 <nav>
   <button id="daily">Daily challenge</button>
+  <button id="challenge">Challenges</button>
   <button id="random">Random level</button>
   <button id="retry">Restart</button>
+  <button id="who"></button>
+  <button id="board">Scoreboard</button>
   <button id="mute"></button>
 </nav>
 <div id="status" class="sr" aria-live="polite"></div>
@@ -52,6 +62,22 @@
   <button id="share">Share score</button>
   <button id="again">Play again</button>
   <button id="next">Random level</button>
+</dialog>
+
+<dialog id="players">
+  <h2>Players</h2>
+  <ul id="plist"></ul>
+  <p><input id="pname" maxlength="14" placeholder="New player name" aria-label="New player name"> <button id="padd">Add</button></p>
+  <button id="pclose">Done</button>
+</dialog>
+
+<dialog id="scores">
+  <h2>Scoreboard</h2>
+  <h3 id="sbTitle"></h3>
+  <ol id="sbLevel"></ol>
+  <h3>All-time top 10</h3>
+  <ol id="sbAll"></ol>
+  <p><button id="sclose">Close</button></p>
 </dialog>
 
 <script src="game.js"></script>
@@ -68,25 +94,38 @@ const scenery = Object.assign(document.createElement('canvas'), { width: W, heig
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
 
-// URL is the source of truth: ?daily=YYYY-MM-DD or ?level=SEED, nothing = today's daily.
+// URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
 function load() {
   const q = new URLSearchParams(location.search);
-  if (q.has('level')) {
+  if (q.has('challenge')) {
+    mode = 'challenge';
+    seed = String(Math.min(9999, Math.max(1, parseInt(q.get('challenge')) || 1)));
+  } else if (q.has('level')) {
     mode = 'level';
-    seed = q.get('level').slice(0, 20);
+    seed = q.get('level').replace(/[^\w-]/g, '').slice(0, 20) || 'x';
   } else {
     mode = 'daily';
     const d = q.get('daily');
-    // Future dates are refused so tomorrow's board can't be practised.
+    // Future dates are refused (here and on the server) so tomorrow's board can't be practised.
     seed = /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today() ? d : today();
   }
   start();
 }
 
-const key = () => `pegfall:${mode}:${seed}`;
-const saved = () => {
-  try { return JSON.parse(localStorage.getItem(key())) || { best: 0, tries: 0 }; } catch { return { best: 0, tries: 0 }; }
+// Only the player list lives in this browser; levels and scores live on the server.
+const DB_KEY = 'pegfall:data';
+let db;
+try { db = JSON.parse(localStorage.getItem(DB_KEY)); } catch {}
+if (!db || !Array.isArray(db.players) || !db.players.includes(db.current)) db = { players: ['Guest'], current: 'Guest' };
+const persist = () => { try { localStorage.setItem(DB_KEY, JSON.stringify({ players: db.players, current: db.current })); } catch {} };
+const board = () => `${mode}-${seed}`; // also the level id the server builds from
+const boardName = b => { const i = b.indexOf('-'); return `${b[0].toUpperCase()}${b.slice(1, i)} ${b.slice(i + 1)}`; };
+const api = async (path, body) => {
+  const r = await fetch('api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
 };
+const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 
 // Drawn scenery shows at once; backgrounds/1.jpg to 6.jpg replace it when present.
 const BACKGROUND_COUNT = 6;
@@ -105,15 +144,27 @@ function loadScenery() {
   img.src = `backgrounds/${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`;
 }
 
-function start() {
-  g = createGame(`${mode}-${seed}`);
+let loadId = 0, loadMsg = 'Loading…';
+async function start() {
+  const id = ++loadId;
+  if ($('end').open) $('end').close();
+  g = null;
+  loadMsg = 'Loading…';
+  try {
+    const level = await api(`level/${board()}`);
+    if (id !== loadId) return; // another level was requested meanwhile
+    g = createGame(board(), level);
+  } catch {
+    if (id === loadId) loadMsg = 'Cannot reach the level server';
+    return;
+  }
   loadScenery();
   ended = false;
   angle = 0;
   popups = [];
   sparks = [];
-  best = saved().best;
-  if ($('end').open) $('end').close();
+  best = 0;
+  api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
 
 function go(query) {
@@ -121,26 +172,27 @@ function go(query) {
   load();
 }
 
-const title = () => mode === 'daily' ? `Daily ${seed}` : `Level ${seed}`;
-
-// ponytail: scores live in this browser only; add a server endpoint if you want a leaderboard.
-function record() {
-  const r = saved();
-  r.tries++;
-  r.best = best = Math.max(r.best, g.score);
-  try { localStorage.setItem(key(), JSON.stringify(r)); } catch {}
-  return r;
-}
+const title = () => `${mode[0].toUpperCase()}${mode.slice(1)} ${seed}`;
+const progress = () => +localStorage.getItem('pegfall:challenge') || 1; // next challenge to play
 
 let shareMessage = '';
-function finish() {
+async function finish() {
   ended = true;
-  const r = record();
+  let standing = null;
+  try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won' }); } catch {}
+  best = Math.max(best, g.score);
+  if (mode === 'challenge' && g.state === 'won') {
+    try { localStorage.setItem('pegfall:challenge', Math.max(progress(), +seed + 1)); } catch {}
+  }
   const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}`;
-  shareMessage = shareText(g, `${title()} (try #${r.tries})`, url);
+  shareMessage = shareText(g, `${title()} (${db.current})`, url);
   $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
   $('shareBox').textContent = shareMessage;
-  $('best').textContent = `Your best here: ${r.best.toLocaleString()}`;
+  const rank = standing ? standing.level.findIndex(r => r.player === db.current) + 1 : 0;
+  $('best').textContent = standing
+    ? `${db.current}'s best here: ${myBest(standing.level).toLocaleString()} (rank ${rank} of ${standing.level.length})`
+    : 'Score not saved: server unreachable';
+  $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'Random level';
   $('share').textContent = 'Share score';
   const hero = $('hero').getContext('2d');
   hero.clearRect(0, 0, 120, 120);
@@ -355,7 +407,7 @@ const goldText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#
 function drawFrame() {
   ctx.clearRect(0, 0, VW, VH);
   ctx.drawImage(frameArt, 0, 0);
-  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, 'YOUR BEST', best]]) {
+  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, `BEST · ${db.current}`.toUpperCase(), best]]) {
     text(label, x + 24, 44, 13, '#9fd0ff', 'left');
     text(value.toLocaleString(), x + 158, 63, 24, goldText(63, 24), 'right');
   }
@@ -389,7 +441,7 @@ function drawFrame() {
   // status line under the board
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
     g.wide && 'Big Basket'].filter(Boolean).join(' · ');
-  text(effects || `Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, '#ffe9f6');
+  text(effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, '#ffe9f6');
 }
 
 // Power name on a ribbon curved over the top of the character medallion.
@@ -444,11 +496,21 @@ function drawField() {
     const ghost = newBall(LAUNCHER.x, LAUNCHER.y, vx, vy);
     let bounces = g.guide ? 3 : 1, cooling = 0;
     for (let i = 0; i < (g.guide ? 720 : 240) && ghost.y < H && bounces; i++) {
-      if (moveBall(ghost, g.fire ? [] : g.pegs, STEP) && !cooling) { bounces--; cooling = 12; }
+      if (moveBall(ghost, g.fire ? [] : g.pegs, STEP) && !cooling) {
+        bounces--;
+        cooling = 12;
+        if (g.guide) { // Wise Eye: ring every bounce
+          ctx.strokeStyle = '#fff6b0';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(ghost.x, ghost.y, BALL_R + 4, 0, 7);
+          ctx.stroke();
+        }
+      }
       if (cooling) cooling--;
       if (i % 10 === 0) {
         const fade = 1 - i / (g.guide ? 720 : 240);
-        disc(ctx, ghost.x, ghost.y, 4.5, `rgba(255,240,180,${0.25 * fade})`);
+        disc(ctx, ghost.x, ghost.y, g.guide ? 6 : 4.5, `rgba(255,240,180,${0.25 * fade})`);
         disc(ctx, ghost.x, ghost.y, 2.4, `rgba(255,255,255,${0.95 * fade})`);
       }
     }
@@ -511,6 +573,12 @@ let last = performance.now(), pending = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  if (!g) { // waiting for the server
+    ctx.clearRect(0, 0, VW, VH);
+    ctx.drawImage(frameArt, 0, 0);
+    text(loadMsg, VW / 2, VH / 2, 30);
+    return requestAnimationFrame(frame);
+  }
   pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
   for (; pending >= STEP; pending -= STEP) step(g);
   handleEvents();
@@ -523,14 +591,80 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function listPlayers() {
+  const ul = $('plist');
+  ul.replaceChildren(...db.players.map(name => {
+    const li = document.createElement('li'), use = document.createElement('button');
+    li.className = name === db.current ? 'me' : '';
+    use.textContent = name === db.current ? `✔ ${name}` : name;
+    use.onclick = () => { db.current = name; persist(); who(); start(); listPlayers(); };
+    li.append(use);
+    if (db.players.length > 1) {
+      const del = document.createElement('button');
+      del.textContent = '✕';
+      del.setAttribute('aria-label', `Delete ${name}`);
+      del.onclick = () => {
+        if (!confirm(`Delete ${name} and their scores?`)) return;
+        db.players = db.players.filter(p => p !== name);
+        db.scores = db.scores.filter(r => r.p !== name);
+        if (db.current === name) db.current = db.players[0];
+        persist(); who(); start(); listPlayers();
+      };
+      li.append(del);
+    }
+    return li;
+  }));
+}
+function addPlayer() {
+  const name = $('pname').value.trim().slice(0, 14);
+  if (!name || db.players.some(p => p.toLowerCase() === name.toLowerCase())) return;
+  db.players.push(name);
+  db.current = name;
+  $('pname').value = '';
+  persist(); who(); start(); listPlayers();
+}
+const who = () => { $('who').textContent = `Player: ${db.current}`; };
+function rows(ol, items) {
+  ol.replaceChildren(...items.map(([a, b, me]) => {
+    const li = document.createElement('li'), l = document.createElement('span'), r = document.createElement('span');
+    l.textContent = a;
+    r.textContent = b;
+    li.className = me ? 'me' : '';
+    li.append(l, r);
+    return li;
+  }));
+  if (!items.length) ol.textContent = 'No scores yet.';
+}
+async function showScores() {
+  $('sbTitle').textContent = title();
+  rows($('sbLevel'), []);
+  rows($('sbAll'), []);
+  $('scores').showModal();
+  try {
+    const r = await api(`scores?board=${board()}`);
+    rows($('sbLevel'), r.level.map((x, i) => [`${i + 1}. ${x.player}`, x.score.toLocaleString(), x.player === db.current]));
+    rows($('sbAll'), r.allTime.map((x, i) => [`${i + 1}. ${x.player} · ${boardName(x.board)}`, x.score.toLocaleString(), x.player === db.current]));
+  } catch { $('sbLevel').textContent = 'Cannot reach the server.'; }
+}
+$('who').onclick = () => { listPlayers(); $('players').showModal(); };
+$('padd').onclick = addPlayer;
+$('pname').onkeydown = e => { if (e.key === 'Enter') addPlayer(); };
+$('pclose').onclick = () => $('players').close();
+$('board').onclick = showScores;
+$('sclose').onclick = () => $('scores').close();
+
 const muteLabel = () => { $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
 $('mute').onclick = () => { unlockAudio(); toggleMute(); muteLabel(); };
 $('daily').onclick = () => go('?daily=' + today());
-$('random').onclick = $('next').onclick = () => go('?level=' + Math.random().toString(36).slice(2, 8));
+const randomLevel = () => go('?level=' + Math.random().toString(36).slice(2, 8));
+$('random').onclick = randomLevel;
+$('challenge').onclick = () => go('?challenge=' + progress());
+$('next').onclick = () => mode === 'challenge' && g.state === 'won' ? go('?challenge=' + (+seed + 1)) : randomLevel();
 $('retry').onclick = $('again').onclick = start;
 $('share').onclick = share;
 onpopstate = load;
 muteLabel();
+who();
 paintFrame();
 load();
 requestAnimationFrame(frame);

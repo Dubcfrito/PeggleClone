@@ -3,21 +3,20 @@ const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a radius
 const GRAVITY = 700, LAUNCH_SPEED = 600, BOUNCE = 0.78;
 const LAUNCHER = { x: W / 2, y: 24 };
-const BUCKET_Y = 568, RIM_R = 7;
+const BUCKET_Y = 568, RIM_R = 7, WEDGE = 32; // wedges: sloped bumpers either side of the opening
 const STEP = 1 / 240;
 
 // One character per level; hitting a green peg uses its power.
 const CHARACTERS = {
+  guide: { name: 'Professor Plume', power: 'Wise Eye', blurb: 'Shows every bounce for 3 shots.' },
   multi: { name: 'Bramble', power: 'Multiball', blurb: 'A second ball hops out.' },
-  guide: { name: 'Professor Plume', power: 'Wise Eye', blurb: 'Long aim guide for 3 shots.' },
   fire: { name: 'Ember', power: 'Fireball', blurb: 'Next ball burns through pegs.' },
   blast: { name: 'Buzzby', power: 'Pollen Burst', blurb: 'Lights every peg nearby.' },
   ghost: { name: 'Wisp', power: 'Spirit Return', blurb: 'The ball drops in again from the top.' },
   wide: { name: 'Puddle', power: 'Big Basket', blurb: 'Wider basket for 3 more shots.' },
 };
 
-// Seeded RNG (mulberry32) + string hash, so a date always yields the same level.
-// Changing anything in generateLevel changes past and present daily levels.
+// Seeded RNG (mulberry32) + string hash, for the purple peg and unstick kicks. Levels are built by the server.
 function makeRng(seed) {
   let a = 2166136261;
   for (const c of String(seed)) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
@@ -29,86 +28,13 @@ function makeRng(seed) {
   };
 }
 
-// Points [x, y, tangentAngle] for the left half; generateLevel mirrors them.
-function shapePoints(rng) {
-  const between = (lo, hi) => lo + rng() * (hi - lo);
-  const cx = between(100, 400), cy = between(150, 440);
-  const pts = [];
-  const kind = Math.floor(rng() * 5);
-  if (kind === 0) { // ring
-    const r = between(45, 100), n = Math.floor((2 * Math.PI * r) / 37);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * 2 * Math.PI;
-      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a), a + Math.PI / 2]);
-    }
-  } else if (kind === 1) { // wave
-    const amp = between(10, 40), freq = between(0.015, 0.03);
-    for (let x = 55; x <= 400; x += 38) {
-      pts.push([x, cy + amp * Math.sin(x * freq), Math.atan(amp * freq * Math.cos(x * freq))]);
-    }
-  } else if (kind === 2) { // diagonal line
-    const a = between(-0.7, 0.7);
-    for (let i = -4; i <= 4; i++) pts.push([cx + i * 37 * Math.cos(a), cy + i * 37 * Math.sin(a), a]);
-  } else if (kind === 3) { // staggered grid, always round pegs
-    const rows = 2 + Math.floor(rng() * 3), cols = 3 + Math.floor(rng() * 4);
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) pts.push([cx + (c - cols / 2) * 46 + (r % 2) * 23, cy + r * 40]);
-  } else { // arc, bulging up or down
-    const r = between(90, 190), dir = rng() < 0.5 ? -1 : 1, n = Math.floor((r * 2.2) / 37);
-    for (let i = 0; i <= n; i++) {
-      const a = Math.PI / 2 + (i / n - 0.5) * 2.2;
-      pts.push([cx + r * Math.cos(a), cy + dir * (r * Math.sin(a) - r * 0.7), Math.atan2(dir * Math.cos(a), -Math.sin(a))]);
-    }
-  }
-  return pts;
-}
-
-// Circles covering a peg, used to keep pegs from overlapping.
-function samples(p) {
-  if (p.a === undefined) return [[p.x, p.y, PEG_R]];
-  return [-1, 0, 1].map(k => [p.x + k * BRICK_HALF * Math.cos(p.a), p.y + k * BRICK_HALF * Math.sin(p.a), BRICK_R]);
-}
-
-function generateLevel(rng) {
-  const pegs = [];
-  const add = (x, y, a) => {
-    const peg = { x, y, a, type: 'blue', hit: false };
-    const mine = samples(peg);
-    if (mine.some(([sx, sy]) => sx < 40 || sx > W - 40 || sy < 120 || sy > 500)) return;
-    for (const p of pegs) {
-      const gap = a !== undefined && p.a !== undefined ? 1 : 6; // bricks may chain into walls
-      for (const [px, py, pr] of samples(p))
-        if (mine.some(([sx, sy, sr]) => Math.hypot(sx - px, sy - py) < sr + pr + gap)) return;
-    }
-    pegs.push(peg);
-  };
-  for (let i = 0; i < 80 && pegs.length < 90; i++) {
-    const bricks = rng() < 0.65;
-    for (const [x, y, a] of shapePoints(rng)) {
-      const angle = bricks ? a : undefined;
-      add(x, y, angle);
-      add(W - x, y, angle === undefined ? undefined : Math.PI - angle);
-    }
-  }
-  // Shuffle, then colour the first N.
-  const order = pegs.slice();
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  const oranges = Math.min(25, Math.floor(order.length / 3));
-  order.forEach((p, i) => { p.type = i < oranges ? 'orange' : i < oranges + 2 ? 'green' : 'blue'; });
-  return pegs;
-}
-
-function createGame(seed, power) {
+// level comes from the server (api/level): { name, power, balls, pegs: [{ x, y, a?, type }] }.
+function createGame(seed, level, power) {
   const rng = makeRng(seed);
-  const pegs = generateLevel(rng);
-  const keys = Object.keys(CHARACTERS);
-  const picked = keys[Math.floor(rng() * keys.length)];
+  const pegs = level.pegs.map(p => ({ ...p, hit: false }));
   const g = {
-    rng, pegs, balls: [], ballsLeft: 10, score: 0, time: 0, state: 'aim', message: '',
-    power: power || picked, guide: 0, wide: 0, fire: false, ghosts: 0, fever: false,
+    rng, pegs, name: level.name, balls: [], ballsLeft: level.balls, score: 0, time: 0, state: 'aim', message: '',
+    power: power || level.power, guide: 0, wide: 0, fire: false, ghosts: 0, fever: false,
     totalOrange: pegs.filter(p => p.type === 'orange').length,
     orangeHit: 0, shotPoints: 0, shotHits: 0, shots: [],
     events: [], // drained by the page for sound and effects
@@ -219,8 +145,15 @@ function collide(ball, cx, cy, r, solid = true) {
   return true;
 }
 
-const bucketWidth = g => (g.wide ? 180 : 112);
-const bucketX = g => W / 2 + Math.sin(g.time * 1.1) * (W / 2 - bucketWidth(g) / 2 - RIM_R);
+const bucketWidth = g => (g.wide ? 180 : 84);
+const bucketX = g => W / 2 + Math.sin(g.time * 1.1) * (W / 2 - bucketWidth(g) / 2 - RIM_R - WEDGE);
+
+// Ball against a thick line segment (bucket wedges).
+function collideSeg(ball, x1, y1, x2, y2, r) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const t = Math.max(0, Math.min(1, ((ball.x - x1) * dx + (ball.y - y1) * dy) / (dx * dx + dy * dy)));
+  return collide(ball, x1 + t * dx, y1 + t * dy, r);
+}
 
 // Advance the game by exactly STEP seconds (fixed step keeps physics identical everywhere).
 function step(g) {
@@ -230,16 +163,19 @@ function step(g) {
     const prevY = ball.y;
     moveBall(ball, g.pegs, STEP, p => hitPeg(g, p, ball));
     ball.age += STEP;
-    // Stuck = no new lowest point for a while: clear the lit pegs it is resting on.
+    // Stuck = no new lowest point for a while: clear lit pegs and kick the ball loose.
     if (ball.y > ball.lowestY + 2) { ball.lowestY = ball.y; ball.stall = 0; } else ball.stall += STEP;
-    if (ball.stall > 2.5) {
+    if (ball.stall > 1.5) {
       g.pegs = g.pegs.filter(p => !p.hit);
+      ball.vx += g.rng() < 0.5 ? 220 : -220;
+      ball.vy = -120;
       ball.stall = 0;
       ball.lowestY = ball.y;
     }
     const bx = bucketX(g), half = bucketWidth(g) / 2;
     collide(ball, bx - half, BUCKET_Y, RIM_R);
     collide(ball, bx + half, BUCKET_Y, RIM_R);
+    for (const d of [-1, 1]) collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + WEDGE), BUCKET_Y + WEDGE, 5);
     if (prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
       g.ballsLeft++;
       g.message = 'Free ball!';
@@ -292,7 +228,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, CHARACTERS, samples, makeRng, generateLevel, createGame, shoot, step,
+    W, H, PEG_R, BALL_R, STEP, CHARACTERS, makeRng, createGame, shoot, step,
     multiplier, shareText,
   };
 }

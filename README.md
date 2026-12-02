@@ -1,33 +1,34 @@
 # Pegfall
 
-Browser peg-shooting game. Static files, no build step, no backend.
+Browser peg-shooting game with a small ASP.NET Core server (.NET 10).
 
-## Host it
+- The server builds every level from a seed with a shape generator (14 shapes, three mixed per level),
+  so Daily, Random and the endless Challenge ladder never run out.
+- The server keeps the shared scoreboard (`data/scores.jsonl`).
+- The browser runs the game itself: physics, powers, sound and art are in `wwwroot/`.
 
-Copy `index.html`, `game.js`, `art.js` and `audio.js` into any folder your web server serves.
-All art is drawn in code and all sound is synthesised.
-Use HTTPS so the "Share score" button can copy to the clipboard.
+## Run
 
-## Background images (optional)
+    dotnet run --urls http://127.0.0.1:8080
 
-Put images named `1.jpg` to `6.jpg` in a `backgrounds/` folder and upload it with the rest.
-Each level picks one; any that are missing fall back to the drawn scenery.
-Only use images whose licence allows redistribution on a public website.
+Open http://127.0.0.1:8080. Publish for a server with `dotnet publish -c Release -o out`, then run
+`dotnet out/Pegfall.dll --urls http://127.0.0.1:8080` from a folder where it can write `data/`
+(or set `DataDir`, e.g. `DataDir=/var/lib/pegfall`). Serve over HTTPS (a Cloudflare Tunnel does)
+so the "Share score" button can copy to the clipboard.
 
-## Run locally
+## Tests
 
-    python -m http.server 8000
-
-Then open http://localhost:8000. Tests: `node test.js`.
+    node test.js              # game logic
+    dotnet run -- selftest    # level generator: bounds, overlaps, determinism
 
 ## Notes
 
-- The daily level is derived from the UTC date. Editing level generation or physics
-  changes daily boards, so avoid deploying such changes mid-day.
-- Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots
-  may not play out identically across devices. The board layout is the same in practice.
-- Scores are stored in the player's browser and are not verified.
-
-Current images: resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch
-(https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack). The page says the
-assets may be used any way you like, with no credit required.
+- Levels come from `GET /api/level/{daily-YYYY-MM-DD | level-SEED | challenge-N}`; future dates are refused.
+  Editing `LevelGenerator.cs` or the physics in `wwwroot/game.js` changes daily boards, so deploy such changes between days.
+- Scores are posted by the browser and are not verified; the server only validates names, boards and ranges,
+  and rate-limits posting (30 per minute per client).
+- Players are just names kept in each browser; anyone can use any name.
+- Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots may not play out identically across devices.
+- Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `6.jpg`; missing ones fall back to drawn scenery.
+  They are resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch
+  (https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack), which the page says may be used any way you like.

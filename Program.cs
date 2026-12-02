@@ -1,0 +1,99 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+
+if (args.Contains("selftest")) { LevelGenerator.SelfTest(); return; }
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    // Behind a Cloudflare tunnel every request comes from localhost, so key on the client IP header.
+    o.AddPolicy("post", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault() ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "?",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+});
+var store = new ScoreStore(Path.Combine(builder.Configuration["DataDir"] ?? "data", "scores.jsonl"));
+var app = builder.Build();
+
+app.UseRateLimiter();
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // no-cache: browsers revalidate, so a deploy reaches players at once.
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+});
+
+// "daily-2026-12-01", "level-abc123" or "challenge-7": the first part picks the rules, the rest seeds the level.
+static bool ValidBoard(string b, out string mode, out string seed)
+{
+    mode = seed = "";
+    var m = Regex.Match(b, @"^(daily|level|challenge)[-:]([A-Za-z0-9_-]{1,32})$");
+    if (!m.Success) return false;
+    (mode, seed) = (m.Groups[1].Value, m.Groups[2].Value);
+    if (mode == "daily")
+        return DateTime.TryParseExact(seed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            && d <= DateTime.UtcNow.Date; // tomorrow's board stays secret
+    return mode != "challenge" || int.TryParse(seed, out var n) && n is >= 1 and <= 9999;
+}
+
+app.MapGet("/api/level/{id}", (string id) =>
+{
+    if (!ValidBoard(id, out var mode, out var seed)) return Results.BadRequest("bad level id");
+    return Results.Json(LevelGenerator.Generate(id, mode == "challenge" ? int.Parse(seed) : 0));
+});
+
+app.MapGet("/api/scores", (string board) => Results.Json(store.Standings(board.Replace(':', '-'))));
+
+app.MapPost("/api/scores", (ScoreIn s) =>
+{
+    var board = s.Board?.Replace(':', '-') ?? "";
+    var player = (s.Player ?? "").Trim();
+    if (!ValidBoard(board, out _, out _) || player.Length is 0 or > 14 || player.Any(char.IsControl) || s.Score is < 0 or > 100_000_000)
+        return Results.BadRequest("bad score");
+    // Scores are not verified: the game runs in the browser. This only stops junk input.
+    store.Add(new Score(player, board, s.Score, s.Won, DateTime.UtcNow));
+    return Results.Json(store.Standings(board));
+}).RequireRateLimiting("post");
+
+app.Run();
+
+record ScoreIn(string? Player, string? Board, int Score, bool Won);
+record Score(string Player, string Board, int Value, bool Won, DateTime At);
+
+// Scores kept in memory and appended to a JSON-lines file, so a restart loses nothing.
+class ScoreStore
+{
+    readonly List<Score> all = [];
+    readonly string path;
+    readonly object gate = new();
+
+    public ScoreStore(string path)
+    {
+        this.path = path;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        if (File.Exists(path))
+            foreach (var line in File.ReadLines(path))
+                try { all.Add(JsonSerializer.Deserialize<Score>(line)!); } catch { }
+    }
+
+    public void Add(Score s)
+    {
+        lock (gate) { all.Add(s); File.AppendAllText(path, JsonSerializer.Serialize(s) + "\n"); }
+    }
+
+    // Best score per player on this board, plus the top 10 plays on any board.
+    public object Standings(string board)
+    {
+        lock (gate)
+            return new
+            {
+                level = all.Where(s => s.Board == board).GroupBy(s => s.Player)
+                    .Select(g => new { player = g.Key, score = g.Max(s => s.Value) })
+                    .OrderByDescending(x => x.score).Take(20).ToList(),
+                allTime = all.OrderByDescending(s => s.Value).Take(10)
+                    .Select(s => new { player = s.Player, board = s.Board, score = s.Value }).ToList(),
+            };
+    }
+}
