@@ -1,6 +1,8 @@
 // Pure game logic: no DOM, so test.js can run it under Node.
 const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
-const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a radius
+// A brick is a square-cornered tile BRICK_HALF*2 long and BRICK_R*2 thick. With p.c (curvature,
+// 1/radius, signed) it bends along an arc whose centre lies on its left normal.
+const BRICK_R = 7, BRICK_HALF = 16;
 // Bounces keep 68% of impact speed with a little grip along the surface, and nothing leaves a
 // bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
 // Only soft touches are damped harder, so a resting ball still settles.
@@ -11,6 +13,7 @@ const LAUNCHER = { x: W / 2, y: 24 };
 // capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
 const BUCKET_Y = 580, RAMP_W = 52, RAMP_H = 20, RAMP_R = 4;
 const STEP = 1 / 240;
+const SPIN_STOP = 2.2, SPIN_TIME = 3.1, SPIN_SLICES = 8; // the air-ball wheel
 
 // One character per level; hitting a green peg uses its power.
 const CHARACTERS = {
@@ -45,15 +48,19 @@ function createGame(seed, level, power) {
     orangeHit: 0, shotPoints: 0, shotHits: 0, shots: [],
     events: [], // drained by the page for sound and effects
   };
-  movePurple(g);
+  moveSpecials(g);
   return g;
 }
 
-// One bonus peg, relocated before every shot.
-function movePurple(g) {
-  for (const p of g.pegs) if (p.type === 'purple') p.type = 'blue';
-  const blues = g.pegs.filter(p => p.type === 'blue' && !p.hit);
-  if (blues.length) blues[Math.floor(g.rng() * blues.length)].type = 'purple';
+// The green (power) pegs still standing and the one purple bonus peg jump to fresh blue pegs before every shot.
+function moveSpecials(g) {
+  const greens = g.pegs.filter(p => p.type === 'green' && !p.hit).length;
+  for (const p of g.pegs) if (p.type === 'purple' || p.type === 'green') p.type = 'blue';
+  for (let i = 0; i <= greens; i++) {
+    const blues = g.pegs.filter(p => p.type === 'blue' && !p.hit);
+    if (!blues.length) break;
+    blues[Math.floor(g.rng() * blues.length)].type = i < greens ? 'green' : 'purple';
+  }
 }
 
 function multiplier(g) {
@@ -75,6 +82,7 @@ function shoot(g, angle) {
   g.balls = [ball];
   g.ballsLeft--;
   g.shotPoints = g.shotHits = 0;
+  g.shotCaught = false;
   g.message = '';
   g.state = 'flying';
   g.events.push({ type: 'shoot' });
@@ -84,7 +92,11 @@ function shoot(g, angle) {
 function usePower(g, peg, ball) {
   g.message = `${CHARACTERS[g.power].power}!`;
   g.events.push({ type: 'power', x: peg.x, y: peg.y });
-  if (g.power === 'multi') g.balls.push(newBall(ball.x, ball.y, -ball.vx || 150, -Math.abs(ball.vy)));
+  if (g.power === 'multi') { // the second ball hops out, never faster than a bounce
+    const twin = newBall(ball.x, ball.y, -ball.vx || 150, -Math.abs(ball.vy));
+    capSpeed(twin, 450);
+    g.balls.push(twin);
+  }
   else if (g.power === 'guide') g.guide = 3;
   else if (g.power === 'fire') g.fire = true;
   else if (g.power === 'ghost') g.ghosts++;
@@ -122,14 +134,8 @@ function moveBall(ball, pegs, dt, onPeg) {
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     for (const p of near) {
-      // Closest point of the peg to the ball: its centre, or a point along a brick.
-      let cx = p.x, cy = p.y, r = PEG_R;
-      if (p.a !== undefined) {
-        const ux = Math.cos(p.a), uy = Math.sin(p.a);
-        const t = Math.max(-BRICK_HALF, Math.min(BRICK_HALF, (ball.x - p.x) * ux + (ball.y - p.y) * uy));
-        cx += t * ux; cy += t * uy; r = BRICK_R;
-      }
-      if (collide(ball, cx, cy, r, !ball.fire)) {
+      const [cx, cy, r, inside] = contact(p, ball);
+      if (collide(ball, cx, cy, r, !ball.fire, inside)) {
         touched = moved = true;
         if (onPeg) onPeg(p);
       }
@@ -140,17 +146,46 @@ function moveBall(ball, pegs, dt, onPeg) {
   return touched;
 }
 
-function capSpeed(ball) {
+function capSpeed(ball, max = MAX_BOUNCE_SPEED) {
   const s = Math.hypot(ball.vx, ball.vy);
-  if (s > MAX_BOUNCE_SPEED) { ball.vx *= MAX_BOUNCE_SPEED / s; ball.vy *= MAX_BOUNCE_SPEED / s; }
+  if (s > max) { ball.vx *= max / s; ball.vy *= max / s; }
 }
 
-// Circle against the ball; bounces it when solid.
-function collide(ball, cx, cy, r, solid = true) {
+const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// The point of a peg nearest the ball, as [x, y, radius, ballCentreIsInside]. Round pegs answer
+// with their centre and radius; bricks with the nearest point on their outline (radius 0).
+function contact(p, ball) {
+  if (p.a === undefined) return [p.x, p.y, PEG_R, false];
+  const ux = Math.cos(p.a), uy = Math.sin(p.a), nx = -uy, ny = ux, dx = ball.x - p.x, dy = ball.y - p.y;
+  if (!p.c) { // straight tile, in its own frame: along u, across n
+    const lx = dx * ux + dy * uy, ly = dx * nx + dy * ny;
+    let cx = clampTo(lx, -BRICK_HALF, BRICK_HALF), cy = clampTo(ly, -BRICK_R, BRICK_R);
+    const inside = Math.abs(lx) < BRICK_HALF && Math.abs(ly) < BRICK_R;
+    if (inside) { if (BRICK_HALF - Math.abs(lx) < BRICK_R - Math.abs(ly)) cx = Math.sign(lx) * BRICK_HALF; else cy = Math.sign(ly) * BRICK_R; }
+    return [p.x + ux * cx + nx * cy, p.y + uy * cx + ny * cy, 0, inside];
+  }
+  // Curved tile: a slice of a ring around O, between radii R0 +- BRICK_R, spanning +-span around the middle.
+  const R = 1 / p.c, ox = p.x + nx * R, oy = p.y + ny * R, R0 = Math.abs(R), span = BRICK_HALF / R0;
+  const mid = Math.atan2(p.y - oy, p.x - ox), rx = ball.x - ox, ry = ball.y - oy, rho = Math.hypot(rx, ry);
+  let diff = Math.atan2(ry, rx) - mid;
+  diff -= Math.round(diff / (2 * Math.PI)) * 2 * Math.PI;
+  const inside = Math.abs(diff) < span && Math.abs(rho - R0) < BRICK_R;
+  let ang = clampTo(diff, -span, span), rad = clampTo(rho, R0 - BRICK_R, R0 + BRICK_R);
+  if (inside) {
+    if (BRICK_R - Math.abs(rho - R0) < rho * Math.sin(span - Math.abs(diff))) rad = R0 + Math.sign(rho - R0) * BRICK_R;
+    else { ang = Math.sign(diff) * span; rad = rho * Math.cos(span - Math.abs(diff)); }
+  }
+  return [ox + rad * Math.cos(mid + ang), oy + rad * Math.sin(mid + ang), 0, inside];
+}
+
+// The ball against the point (cx, cy) of radius r; bounces it when solid. inside = the ball's
+// centre is already within the shape, so it is pushed out through that point, not away from it.
+function collide(ball, cx, cy, r, solid = true, inside = false) {
   const min = BALL_R + r, dx = ball.x - cx, dy = ball.y - cy, d2 = dx * dx + dy * dy;
-  if (d2 >= min * min) return false;
+  if (!inside && d2 >= min * min) return false;
   if (!solid) return true;
-  const d = Math.sqrt(d2) || 0.01, nx = dx / d, ny = d2 ? dy / d : -1;
+  const d = Math.sqrt(d2), flip = inside ? -1 : 1;
+  const nx = d > 1e-9 ? flip * dx / d : 0, ny = d > 1e-9 ? flip * dy / d : -1;
   ball.x = cx + nx * min;
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
@@ -223,6 +258,7 @@ function collideSeg(ball, x1, y1, x2, y2, r) {
 // Advance the game by exactly STEP seconds (fixed step keeps physics identical everywhere).
 function step(g) {
   g.time += STEP;
+  if (g.state === 'spin') return spinStep(g);
   if (g.state !== 'flying') return;
   for (const ball of g.balls.slice()) {
     const prevY = ball.y;
@@ -243,6 +279,7 @@ function step(g) {
     const bx = bucketX(g), half = bucketWidth(g) / 2;
     if (prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
       g.ballsLeft++;
+      g.shotCaught = true;
       g.message = 'Free ball!';
       g.events.push({ type: 'bucket', x: ball.x, y: BUCKET_Y });
       g.balls.splice(g.balls.indexOf(ball), 1);
@@ -269,6 +306,35 @@ function endShot(g) {
     g.message = 'Big shot: free ball!';
     g.events.push({ type: 'bucket' });
   }
+  if (!g.shotHits && !g.shotCaught) { // air ball: spin the wheel, 50/50 for the ball back
+    const win = g.rng() < 0.5, slice = 2 * Math.PI / SPIN_SLICES;
+    const k = 2 * Math.floor(g.rng() * SPIN_SLICES / 2) + (win ? 0 : 1), at = (k + 0.2 + 0.6 * g.rng()) * slice;
+    // Final wheel turn that puts slice k under the pointer at the top (-90 degrees), after 5 whole turns.
+    const turn = 10 * Math.PI + (((-Math.PI / 2 - at) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    g.spin = { win, turn, t: 0 };
+    g.state = 'spin';
+    g.message = 'Air ball!';
+    g.events.push({ type: 'spin' });
+    return;
+  }
+  settle(g);
+}
+
+// Wheel angle at time t: fast, then easing to a stop at SPIN_STOP.
+const spinAngle = s => s.turn * (1 - (1 - Math.min(s.t / SPIN_STOP, 1)) ** 3);
+
+function spinStep(g) {
+  const s = g.spin, was = s.t;
+  s.t += STEP;
+  if (was < SPIN_STOP && s.t >= SPIN_STOP) {
+    if (s.win) { g.ballsLeft++; g.message = 'Heaven sent: free ball!'; g.events.push({ type: 'spinwin', x: W / 2, y: 255 }); }
+    else { g.message = 'The devil keeps it'; g.events.push({ type: 'spinlose', x: W / 2, y: 255 }); }
+  }
+  if (s.t >= SPIN_TIME) { g.spin = null; settle(g); }
+}
+
+// After a shot (and any spin): win, lose or aim again.
+function settle(g) {
   if (g.orangeHit === g.totalOrange) {
     g.score += g.ballsLeft * 10000;
     g.state = 'won';
@@ -276,7 +342,7 @@ function endShot(g) {
     g.state = 'lost';
   } else {
     g.state = 'aim';
-    movePurple(g);
+    moveSpecials(g);
     return;
   }
   g.events.push({ type: g.state });
@@ -293,7 +359,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
+    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText,
   };
 }

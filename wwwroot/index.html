@@ -95,7 +95,7 @@ const scenery = Object.assign(document.createElement('canvas'), { width: W, heig
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
 // Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
-let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0;
+let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap();
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
@@ -167,7 +167,7 @@ async function start() {
   angle = 0;
   popups = [];
   sparks = [];
-  litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0;
+  litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap();
   best = 0;
   api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
@@ -249,8 +249,8 @@ function handleEvents() {
       const peg = g.pegs.find(p => p.x === e.x && p.y === e.y);
       if (peg) litAt.set(peg, clock);
     }
-    if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9 }[e.type] || 0);
-    if (['hit', 'power', 'bucket', 'fever'].includes(e.type)) {
+    if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9, spinlose: 7 }[e.type] || 0);
+    if (['hit', 'power', 'bucket', 'fever', 'spinwin'].includes(e.type)) {
       const n = e.type === 'hit' ? 5 : 30;
       for (let i = 0; i < n; i++) {
         const a = Math.random() * 7, v = 40 + Math.random() * (n > 5 ? 260 : 90);
@@ -485,12 +485,26 @@ function banner(str, x, y, r) {
 
 function drawLauncher() {
   const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
-  ctx.save(); // nozzle
+  ctx.save(); // cannon: tapered brass barrel, two bands, flared muzzle
   ctx.translate(x, y - 20);
   ctx.rotate(-angle);
-  box(-13, 0, 26, 52, 9, '#2a1204');
-  box(-12, 0, 24, 52, 8, gradient(ctx, -12, 0, 12, 0, '#6a4008', '#ffe58a', '#fff8d6', '#c98a24', '#5a3406'));
-  box(-16, 44, 32, 11, 4, gradient(ctx, -16, 0, 16, 0, '#7a4a0e', '#fff0a8', '#a8701c'), '#2a1204', 2);
+  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#3a2008', '#b8862c', '#fff4c8', '#f0c25a', '#8a5614', '#2a1606', ...extra);
+  path(ctx, '#1b0f06', () => { ctx.moveTo(-17, -2); ctx.lineTo(17, -2); ctx.lineTo(13.5, 50); ctx.lineTo(-13.5, 50); ctx.closePath(); });
+  path(ctx, brass(15), () => { ctx.moveTo(-15, 0); ctx.lineTo(15, 0); ctx.lineTo(11.8, 49); ctx.lineTo(-11.8, 49); ctx.closePath(); });
+  path(ctx, gradient(ctx, 0, 0, 0, 49, '#ffffff00', '#ffffff00', '#00000040'), () => { ctx.moveTo(-15, 0); ctx.lineTo(15, 0); ctx.lineTo(11.8, 49); ctx.lineTo(-11.8, 49); ctx.closePath(); });
+  for (const [by, hw] of [[12, 16], [29, 14.5]]) {
+    box(-hw, by, hw * 2, 6, 2, brass(hw), '#1b0f06', 1.5);
+    for (const rx of [-hw * 0.55, 0, hw * 0.55]) disc(ctx, rx, by + 3, 1.1, '#fff6d0');
+  }
+  box(-18, 44, 36, 13, 6, brass(18), '#1b0f06', 2);
+  oval(ctx, 0, 56.5, 11.5, 3.6, '#0d0603');
+  oval(ctx, 0, 55.6, 9, 2.4, g.fire ? '#ff7a1a' : '#2a1a10');
+  if (g.state === 'aim') { // breathing muzzle glow
+    ctx.globalCompositeOperation = 'lighter';
+    disc(ctx, 0, 60, 11 + Math.sin(clock * 5) * 2.5, g.fire ? '#ff7a1a40' : '#ffd96a30');
+    disc(ctx, 0, 59, 5, '#fff2b055');
+    ctx.globalCompositeOperation = 'source-over';
+  }
   ctx.restore();
   for (let i = 0; i < 16; i++) { // sunburst petals around the character
     const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 52, py = 56 + Math.sin(a) * 52;
@@ -513,14 +527,20 @@ function drawField() {
 
   if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
     const wise = g.guide > 0, { pts, bounces } = predictPath(g, angle, wise ? 3 : 1);
-    let along = 0, next = 0;
-    for (let i = 1; i < pts.length; i++) { // dots evenly spaced by distance, so the path never cuts a corner
+    // Glowing dots evenly spaced by distance (so the path never cuts a corner), marching outward.
+    const gap = wise ? 12 : 15;
+    let along = 0, next = gap - (clock * 40) % gap;
+    for (let i = 1; i < pts.length; i++) {
       along += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       if (along < next) continue;
-      next = along + (wise ? 11 : 14);
-      const fade = 1 - 0.7 * i / pts.length;
-      disc(ctx, pts[i][0], pts[i][1], wise ? 5 : 4.5, wise ? `rgba(255,214,90,${0.3 * fade})` : `rgba(255,240,180,${0.25 * fade})`);
-      disc(ctx, pts[i][0], pts[i][1], 2.4, `rgba(255,255,255,${0.95 * fade})`);
+      next = along + gap;
+      const fade = 1 - 0.75 * i / pts.length, [x, y] = pts[i], r = (wise ? 4 : 3.4) * (1 - 0.4 * i / pts.length);
+      ctx.globalCompositeOperation = 'lighter';
+      disc(ctx, x, y, r * 2.4, wise ? `rgba(255,190,60,${0.22 * fade})` : `rgba(150,210,255,${0.2 * fade})`);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = fade;
+      disc(ctx, x, y, r, radial(ctx, x, y, r, '#ffffff', wise ? '#ffe27a' : '#dff2ff', wise ? '#e09a1a' : '#6fb4ff'));
+      ctx.globalAlpha = 1;
     }
     for (const i of bounces) { // ring exactly where the ball touches
       ctx.strokeStyle = wise ? '#ffd65a' : '#fff6d0aa';
@@ -592,11 +612,86 @@ function drawField() {
       ctx.stroke();
     }
   }
+  if (g.spin) drawSpinner(g.spin);
   if (g.message) {
     const y = g.fever ? 260 : 530, size = g.fever ? 58 : 28;
     text(g.message, W / 2, y, size, goldText(y, size));
   }
   ctx.restore();
+}
+
+// Wheel slice icons, drawn upright with "up" pointing out from the hub.
+function angelIcon(glow) {
+  for (const d of [-1, 1]) { // wings: three overlapping feathers each side
+    for (let f = 0; f < 3; f++) oval(ctx, d * (9 + f * 3.2), -3 - f * 2.4, 6.5 - f, 3.2, '#1b1240', d * (0.5 + f * 0.25));
+    for (let f = 0; f < 3; f++) oval(ctx, d * (9 + f * 3.2), -3 - f * 2.4, 5.5 - f, 2.3, glow ? '#ffffff' : '#fffaf0', d * (0.5 + f * 0.25));
+  }
+  ctx.strokeStyle = '#1b1240'; ctx.lineWidth = 4.5; // halo
+  ctx.beginPath(); ctx.ellipse(0, -17, 9, 3.2, 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(0, -17, 9, 3.2, 0, 0, 7); ctx.stroke();
+  text('+1', 0, 4, 13, '#ffcf3a');
+}
+function devilIcon(glow) {
+  for (const d of [-1, 1]) { // horns
+    const horn = () => { ctx.moveTo(d * 2, -7); ctx.quadraticCurveTo(d * 14, -9, d * 15, -24); ctx.quadraticCurveTo(d * 7, -15, d * 11, -4); ctx.closePath(); };
+    path(ctx, glow ? '#ffffff' : gradient(ctx, 0, -24, 0, -4, '#fff0d0', '#ff7a3a', '#d01818'), horn);
+    ctx.strokeStyle = '#140308'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+  text('✕', 0, 4, 13, glow ? '#ffffff' : '#ffd0c0');
+}
+
+// The air-ball wheel, heaven against hell: even (angel) slices give the ball back.
+// Angles match game.js (pointer at the top).
+function drawSpinner(s) {
+  const cx = W / 2, cy = 255, R = 118, slice = 2 * Math.PI / SPIN_SLICES, rot = spinAngle(s), done = s.t >= SPIN_STOP;
+  const k = Math.min(s.t / 0.25, 1); // pops in
+  ctx.fillStyle = `rgba(10,6,24,${0.55 * k})`;
+  ctx.fillRect(0, 0, W, H);
+  if (done) { // the verdict floods the board: golden light from above, or hellfire from below
+    const p = 0.75 + 0.25 * Math.sin(clock * 6);
+    const wash = s.win ? ctx.createRadialGradient(cx, -40, 20, cx, -40, 560) : ctx.createRadialGradient(cx, H + 60, 20, cx, H + 60, 600);
+    wash.addColorStop(0, s.win ? `rgba(255,240,170,${0.55 * p})` : `rgba(255,60,20,${0.5 * p})`);
+    wash.addColorStop(1, s.win ? 'rgba(255,240,170,0)' : 'rgba(120,0,0,0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
+  disc(ctx, 0, 6, R + 18, '#0007');
+  disc(ctx, 0, 0, R + 18, radial(ctx, 0, 0, R + 18, '#fff3c0', '#ffc43a', '#a8620c'));
+  disc(ctx, 0, 0, R + 5, '#1b1240');
+  ctx.save();
+  ctx.rotate(rot);
+  for (let i = 0; i < SPIN_SLICES; i++) {
+    const win = i % 2 === 0, a0 = i * slice, glow = done && win === s.win && Math.sin(clock * 12) > 0;
+    path(ctx, win ? radial(ctx, 0, 0, R, '#ffffff', glow ? '#ffffff' : '#fff4d0', '#e8c060') : radial(ctx, 0, 0, R, glow ? '#ff6a3a' : '#5a0a10', '#a01218', '#1a0306'),
+      () => { ctx.moveTo(0, 0); ctx.arc(0, 0, R, a0, a0 + slice); ctx.closePath(); });
+    ctx.strokeStyle = '#1b1240';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(a0 + slice / 2);
+    ctx.translate(R * 0.6, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.scale(1.55, 1.55);
+    (win ? angelIcon : devilIcon)(glow);
+    ctx.restore();
+  }
+  ctx.restore();
+  for (let i = 0; i < 24; i++) { // marquee bulbs
+    const a = i / 24 * 2 * Math.PI, on = (i + Math.floor(clock * (done ? 4 : 14))) % 2 === 0;
+    disc(ctx, Math.cos(a) * (R + 11), Math.sin(a) * (R + 11), 3.6, on ? (i % 4 < 2 ? '#fffbe0' : '#ff5a3a') : '#5a3010');
+  }
+  disc(ctx, 0, 0, 22, radial(ctx, 0, 0, 22, '#fff6c8', '#ffc43a', '#8a4c08'));
+  drawBall(ctx, 0, 0, false);
+  path(ctx, '#1b1240', () => { ctx.moveTo(-15, -R - 26); ctx.lineTo(15, -R - 26); ctx.lineTo(0, -R + 6); ctx.closePath(); }); // pointer
+  path(ctx, gradient(ctx, -12, 0, 12, 0, '#a8620c', '#fff3c0', '#ffc43a'), () => { ctx.moveTo(-11, -R - 23); ctx.lineTo(11, -R - 23); ctx.lineTo(0, -R + 1); ctx.closePath(); });
+  ctx.restore();
+  const title = done ? (s.win ? 'HEAVENLY! FREE BALL' : 'DEVILISH! NO BALL') : 'HEAVEN OR HELL?';
+  text(title, cx, cy - R - 48, 30, done && !s.win ? gradient(ctx, 0, cy - R - 63, 0, cy - R - 33, '#ffd0c0', '#ff4a2a', '#8a0a0a') : goldText(cy - R - 48, 30));
 }
 
 function scaled(x, y, s, draw) {
@@ -640,7 +735,7 @@ function announce() {
 
 let last = performance.now(), pending = 0;
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const dt = Math.min((now - last) / 1000, 1 / 30); // after a hitch the game slows for a frame instead of jumping ahead
   last = now;
   if (!g) { // waiting for the server
     ctx.clearRect(0, 0, VW, CH);
@@ -651,6 +746,14 @@ function frame(now) {
   pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
   const pegsBefore = g.pegs;
   for (; pending >= STEP; pending -= STEP) step(g);
+  for (const p of g.pegs) { // a green or purple peg that just moved sparkles in its new spot
+    const was = typeSeen.get(p);
+    if (was && was !== p.type && (p.type === 'green' || p.type === 'purple')) {
+      litAt.set(p, clock);
+      rings.push({ x: p.x, y: p.y, age: 0, color: PEG_COLORS[p.type][0] });
+    }
+    typeSeen.set(p, p.type);
+  }
   if (g.pegs !== pegsBefore) { // lit pegs just cleared: pop them in the order they were hit
     const gone = pegsBefore.filter(p => !g.pegs.includes(p)).sort((a, b) => (litAt.get(a) ?? 0) - (litAt.get(b) ?? 0));
     gone.forEach((peg, i) => pops.push({ peg, age: -Math.min(i * 0.05, 1.2) }));

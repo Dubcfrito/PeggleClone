@@ -8,7 +8,7 @@ function level(power = 'multi') {
   for (let r = 0; r < 8; r++)
     for (let c = 0; c < 9; c++) {
       const i = pegs.length;
-      pegs.push({ x: 110 + c * 72 + (r % 2) * 36, y: 140 + r * 45, type: i % 3 === 0 ? 'orange' : i === 4 || i === 31 ? 'green' : 'blue', ...(i % 5 === 0 ? { a: 0.6 } : {}) });
+      pegs.push({ x: 110 + c * 72 + (r % 2) * 36, y: 140 + r * 45, type: i % 3 === 0 ? 'orange' : i === 4 || i === 31 ? 'green' : 'blue', ...(i % 5 === 0 ? { a: 0.6 } : i % 7 === 0 ? { a: -0.4, c: i % 2 ? 0.035 : -0.03 } : {}) });
     }
   return { name: 'Test', power, balls: 10, pegs };
 }
@@ -18,12 +18,8 @@ function depth(g, b) {
   const into = (cx, cy, r) => Math.max(0, G.BALL_R + r - Math.hypot(b.x - cx, b.y - cy));
   let worst = 0;
   if (!b.fire) for (const p of g.pegs) {
-    let cx = p.x, cy = p.y, r = G.PEG_R;
-    if (p.a !== undefined) {
-      const ux = Math.cos(p.a), uy = Math.sin(p.a), t = Math.max(-10, Math.min(10, (b.x - p.x) * ux + (b.y - p.y) * uy));
-      cx += t * ux; cy += t * uy; r = 7;
-    }
-    worst = Math.max(worst, into(cx, cy, r));
+    const [cx, cy, r, inside] = G.contact(p, b);
+    worst = Math.max(worst, inside ? G.BALL_R + Math.hypot(b.x - cx, b.y - cy) : into(cx, cy, r));
   }
   const bx = G.bucketX(g), half = G.bucketWidth(g) / 2;
   for (const d of [-1, 1]) {
@@ -40,7 +36,7 @@ function play(seed, angles, power) {
   for (let i = 0; g.state === 'aim'; i++) {
     G.shoot(g, angles[i % angles.length]);
     let steps = 0;
-    while (g.state === 'flying') {
+    while (g.state === 'flying' || g.state === 'spin') {
       G.step(g);
       assert(++steps < 240 * 120, `shot never ended (seed ${seed}, ${power})`);
       assert(g.balls.every(b => Number.isFinite(b.x + b.y)), 'ball position broke');
@@ -158,5 +154,61 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
     }
   }
 }
+// Bricks have square corners: a ball dropped just past the end of a flat brick still lands on its
+// corner (a capsule would let it roll off), and curved bricks push the ball out along their arc.
+{
+  const drop = (peg, x) => {
+    const g = G.createGame('sq', { name: '', power: 'multi', balls: 10, pegs: [peg, { x: 700, y: 100, type: 'orange' }] });
+    g.state = 'flying';
+    g.balls = [{ x, y: 260, vx: 0, vy: 0, age: 0, lowestY: 260, stall: 0, fire: false }];
+    for (let i = 0; i < 240 && g.balls[0]; i++) { G.step(g); if (g.balls[0]?.vy < 0) return true; }
+    return false;
+  };
+  assert(drop({ x: 400, y: 300, a: 0, type: 'blue' }, 400 + G.BRICK_HALF + 3), 'ball missed the square corner');
+  assert(!drop({ x: 400, y: 300, a: 0, type: 'blue' }, 400 + G.BRICK_HALF + G.BALL_R + 1), 'ball hit thin air');
+  // An arch (curving down at both ends: centre below) is hit at its top.
+  assert(drop({ x: 400, y: 300, a: 0, c: 1 / 30, type: 'blue' }, 400), 'ball went through a curved brick');
+  const p = { x: 400, y: 300, a: 0, c: 1 / 30 }, [, cy] = G.contact(p, { x: 400, y: 250 });
+  assert(Math.abs(cy - (300 - G.BRICK_R)) < 1e-9, `arch top at ${cy}`);
+}
+
+// Green and purple pegs jump to new pegs before every shot; counts stay the same.
+{
+  const g = G.createGame('move', level('multi'));
+  const where = t => g.pegs.filter(p => p.type === t && !p.hit).map(p => `${p.x},${p.y}`).sort().join(' ');
+  let moved = 0;
+  for (let shot = 0; shot < 4 && g.state === 'aim'; shot++) {
+    const greens = g.pegs.filter(p => p.type === 'green').length, before = where('green') + '|' + where('purple');
+    G.shoot(g, 1.4); // along the wall: few or no hits
+    while (g.state === 'flying' || g.state === 'spin') G.step(g);
+    if (g.state !== 'aim') break;
+    assert(g.pegs.filter(p => p.type === 'purple').length === 1, 'one purple peg');
+    assert(g.pegs.filter(p => p.type === 'green').length <= greens, 'greens multiplied');
+    moved += before !== where('green') + '|' + where('purple');
+  }
+  assert(moved >= 3, `specials moved on only ${moved} shots`);
+}
+
+// An air ball (no peg, no bucket) spins the wheel: a fair 50/50 for the ball back, landing on the right slice.
+{
+  let wins = 0, spins = 0;
+  for (let i = 0; i < 200; i++) {
+    const g = G.createGame('air' + i, { name: '', power: 'multi', balls: 3, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+    g.time = i * 0.37; // bucket somewhere else each time
+    G.shoot(g, 1.45);
+    while (g.state === 'flying') G.step(g);
+    if (g.state !== 'spin') continue; // the bucket caught it
+    const s = g.spin, left = g.ballsLeft, slice = 2 * Math.PI / G.SPIN_SLICES;
+    const atTop = (((-Math.PI / 2 - s.turn) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    assert.strictEqual(Math.floor(atTop / slice) % 2 === 0, s.win, 'wheel stops on the wrong slice');
+    while (g.state === 'spin') G.step(g);
+    assert.strictEqual(g.ballsLeft, left + (s.win ? 1 : 0));
+    assert.strictEqual(g.state, 'aim');
+    wins += s.win;
+    spins++;
+  }
+  assert(spins > 100 && wins > spins * 0.3 && wins < spins * 0.7, `wheel won ${wins}/${spins}`);
+}
+
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log('ok');

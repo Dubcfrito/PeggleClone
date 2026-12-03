@@ -105,53 +105,81 @@ function radial(c, x, y, r, ...stops) {
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 // Pegs are painted once per look at 3x into sprites, then stamped (and rotated for bricks).
+// Round pegs are glassy orbs; bricks are bevelled square-cornered tiles, straight or curved (p.c).
 const SPRITE_SCALE = 3, SPRITE_PAD = 16, sprites = {};
-function pegSprite(type, lit, brick) {
-  const key = `${type}${lit}${brick}`;
+function pegOutline(c, curve, round, inset) {
+  c.beginPath();
+  if (round) c.arc(0, 0, PEG_R - inset, 0, 7);
+  else if (!curve) c.rect(-BRICK_HALF + inset, -BRICK_R + inset, 2 * (BRICK_HALF - inset), 2 * (BRICK_R - inset));
+  else { // ring slice round (0, R): the brick's local frame has its arc centre on +y at distance R
+    const R = 1 / curve, R0 = Math.abs(R), mid = R > 0 ? -Math.PI / 2 : Math.PI / 2, span = (BRICK_HALF - inset) / R0;
+    c.arc(0, R, R0 + BRICK_R - inset, mid - span, mid + span);
+    c.arc(0, R, R0 - BRICK_R + inset, mid + span, mid - span, true);
+    c.closePath();
+  }
+}
+function pegSprite(type, lit, p) {
+  const round = p.a === undefined, curve = round ? 0 : Math.round((p.c || 0) * 1000) / 1000;
+  const key = `${type}${lit}${round ? 'o' : curve}`;
   if (sprites[key]) return sprites[key];
-  const bw = brick ? (BRICK_HALF + BRICK_R) * 2 : PEG_R * 2, bh = brick ? BRICK_R * 2 : PEG_R * 2;
-  const w = bw + SPRITE_PAD * 2, h = bh + SPRITE_PAD * 2;
-  const s = sprites[key] = canvasOf(w * SPRITE_SCALE, h * SPRITE_SCALE), c = s.getContext('2d');
+  const size = (round ? PEG_R : BRICK_HALF + BRICK_R) * 2 + SPRITE_PAD * 2;
+  const s = sprites[key] = canvasOf(size * SPRITE_SCALE, size * SPRITE_SCALE), c = s.getContext('2d');
   c.scale(SPRITE_SCALE, SPRITE_SCALE);
-  c.translate(w / 2, h / 2);
-  const shape = (inset, fill) => path(c, fill, () => c.roundRect(-bw / 2 + inset, -bh / 2 + inset, bw - inset * 2, bh - inset * 2, bh / 2 - inset));
+  c.translate(size / 2, size / 2);
+  const fill = (inset, f) => { pegOutline(c, curve, round, inset); c.fillStyle = f; c.fill(); };
+  const clipTo = inset => { pegOutline(c, curve, round, inset); c.clip(); };
   if (type === 'shadow') {
-    c.shadowColor = '#000a';
-    c.shadowBlur = 5 * SPRITE_SCALE;
-    shape(0.5, '#0007');
+    c.shadowColor = '#000b';
+    c.shadowBlur = 4 * SPRITE_SCALE;
+    fill(0.5, '#0008');
     return s;
   }
   const [light, mid, dark] = PEG_COLORS[type];
-  const top = lit ? '#ffffff' : light, body = lit ? light : mid, rim = lit ? mid : dark;
-  if (lit) { // halo
-    const halo = c.createRadialGradient(0, 0, bh * 0.3, 0, 0, bw / 2 + 14);
-    halo.addColorStop(0, light + 'ee');
-    halo.addColorStop(0.45, light + '66');
-    halo.addColorStop(1, light + '00');
-    path(c, halo, () => c.ellipse(0, 0, bw / 2 + 14, bh / 2 + 14, 0, 0, 7));
+  if (lit) { // glow
+    c.save();
+    c.shadowColor = light;
+    c.shadowBlur = 14 * SPRITE_SCALE;
+    fill(0, light);
+    fill(0, light + '80');
+    c.restore();
   }
-  shape(0, '#1a0f2a'); // dark outline
-  shape(1, rim);
-  shape(2, brick ? gradient(c, 0, -bh / 2, 0, bh / 2, top, body, body, rim) : radial(c, 0, 0, bh / 2, top, body, rim));
-  c.save(); // reflected light along the bottom edge
-  c.beginPath();
-  c.roundRect(-bw / 2 + 2, -bh / 2 + 2, bw - 4, bh - 4, bh / 2 - 2);
-  c.clip();
-  const bounce = c.createRadialGradient(0, bh / 2 + 2, 0, 0, bh / 2 + 2, bh * 0.75);
-  bounce.addColorStop(0, light + 'cc');
-  bounce.addColorStop(1, light + '00');
-  path(c, bounce, () => c.ellipse(0, bh / 2, bw / 2, bh * 0.6, 0, 0, 7));
+  fill(0, '#0d0820'); // crisp dark outline
+  if (round) {
+    fill(1, radial(c, -1, -1.5, PEG_R * 1.15, ...(lit ? ['#ffffff', light, mid] : [light, mid, dark, '#0a0618'])));
+    c.save(); // glassy light caught in the bottom of the orb
+    clipTo(1.5);
+    const glass = c.createRadialGradient(0, PEG_R * 0.75, 0, 0, PEG_R * 0.75, PEG_R * 0.8);
+    glass.addColorStop(0, light + (lit ? 'ff' : 'b0'));
+    glass.addColorStop(1, light + '00');
+    c.fillStyle = glass;
+    c.fillRect(-PEG_R, 0, PEG_R * 2, PEG_R);
+    c.restore();
+    if (lit) disc(c, 0, 0, PEG_R * 0.55, radial(c, 0, 0, PEG_R * 0.55, '#ffffffee', '#ffffff55', '#ffffff00')); // white-hot core
+    oval(c, -3, -4.2, 3.6, 2.2, '#ffffffee', -0.6); // specular
+    disc(c, 3.6, 3.2, 0.9, '#ffffff99');
+    if (type === 'orange') { c.strokeStyle = lit ? '#fff8' : light + 'aa'; c.lineWidth = 1.1; c.beginPath(); c.arc(0, 0.4, 3.4, 0, 7); c.stroke(); }
+    return s;
+  }
+  fill(1, lit ? mid : dark); // bevel
+  fill(2.4, gradient(c, 0, -BRICK_R, 0, BRICK_R, ...(lit ? ['#ffffff', light, light, mid] : [light, mid, mid, dark])));
+  c.save();
+  clipTo(1);
+  // Bevel light along the top edge, shade along the bottom (whichever arc that is when curved).
+  const edge = (y, colour, w) => {
+    c.strokeStyle = colour;
+    c.lineWidth = w;
+    c.beginPath();
+    if (!curve) { c.moveTo(-BRICK_HALF, y); c.lineTo(BRICK_HALF, y); }
+    else { const R = 1 / curve; c.arc(0, R, Math.abs(R - y), 0, 7); }
+    c.stroke();
+  };
+  edge(-BRICK_R + 1.6, lit ? '#ffffffee' : light + 'dd', 1.6);
+  edge(BRICK_R - 1.4, '#00000055', 1.4);
+  c.fillStyle = gradient(c, 0, -BRICK_R, 0, 1, '#ffffff70', '#ffffff00'); // sheen
+  c.fillRect(-BRICK_HALF - 4, -BRICK_R - 6, 2 * BRICK_HALF + 8, BRICK_R + 7);
   c.restore();
-  // specular: soft sheen plus a sharp glint
-  const sheen = gradient(c, 0, -bh / 2, 0, 0, '#ffffffd0', '#ffffff00');
-  if (brick) path(c, sheen, () => c.roundRect(-bw / 2 + 4, -bh / 2 + 2.4, bw - 8, bh * 0.38, bh * 0.2));
-  else oval(c, -1.6, -3.6, 5.6, 3.6, sheen, -0.35);
-  disc(c, brick ? -bw / 2 + 6 : -3.4, brick ? -bh / 2 + 3.6 : -4.4, 1.3, '#fff');
-  // Shape cue so orange targets don't rely on colour alone.
-  if (type === 'orange') {
-    disc(c, 0, 0.8, 3.2, '#8a320580');
-    disc(c, 0, 0.5, 2.6, radial(c, 0, 0.5, 2.6, '#ffffff', '#fff1c2', '#ffc46b'));
-  }
+  disc(c, -BRICK_HALF + 4.2, -BRICK_R + 3.4 + (curve ? (BRICK_HALF - 4) ** 2 * curve / 2 : 0), 1.3, '#ffffff'); // glint
+  if (type === 'orange') disc(c, 0, 0, 2.2, lit ? '#ffffffcc' : light + 'cc');
   return s;
 }
 
@@ -165,8 +193,8 @@ function stamp(c, img, x, y, a) {
 
 function drawPeg(c, p) {
   const brick = p.a !== undefined;
-  stamp(c, pegSprite('shadow', false, brick), p.x + 1.5, p.y + 3.5, p.a);
-  stamp(c, pegSprite(p.type, p.hit, brick), p.x, p.y, p.a);
+  stamp(c, pegSprite('shadow', false, p), p.x + 1.5, p.y + 3.5, p.a);
+  stamp(c, pegSprite(p.type, p.hit, p), p.x, p.y, p.a);
 }
 
 // Polished chrome (or molten, when on fire).

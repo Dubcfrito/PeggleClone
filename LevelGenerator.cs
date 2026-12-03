@@ -2,7 +2,10 @@ using System.Text.Json.Serialization;
 
 // Builds a level from a seed: the same seed always gives the same level.
 // Changing anything here changes past and present daily levels.
-public record Peg(double X, double Y, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? A, string Type);
+// A = brick direction (null: round peg). C = brick curvature, 1/radius, signed (null: straight);
+// the arc's centre lies on the brick's left normal (-sin A, cos A) at distance 1/C.
+public record Peg(double X, double Y, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? A, string Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? C = null);
 public record Level(string Seed, string Name, string Power, int Balls, List<Peg> Pegs);
 
 // Seeded RNG (mulberry32) seeded from a string hash.
@@ -26,7 +29,9 @@ public sealed class Rng
 
 public static class LevelGenerator
 {
-    public const int W = 800, PegR = 10, BrickR = 7, BrickHalf = 10, BallR = 8;
+    // A brick is a square-cornered tile BrickHalf*2 long, BrickR*2 thick (game.js has the same numbers).
+    public const int W = 800, PegR = 10, BrickR = 7, BrickHalf = 16, BallR = 8;
+    const double MaxCurve = 1 / 24.0, MinCurve = 1 / 400.0;
     static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Chevron", "Sunburst", "Halo", "Rows",
         "Flower", "Star", "Moon", "Mushroom", "Butterfly", "Cloud", "Pine"];
     const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13, Flower = 14, Star = 15, Moon = 16, Mushroom = 17, Butterfly = 18, Cloud = 19, Pine = 20;
@@ -227,12 +232,37 @@ public static class LevelGenerator
 
     static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 
-    // Circles covering a peg: (x, y, radius).
+    // Circles covering a peg: (x, y, radius). Four circles of the brick's half-thickness run end to
+    // end along a brick (straight or curved); only the square corners poke out, by under 3px.
     public static IEnumerable<(double x, double y, double r)> Samples(Peg p)
     {
         if (p.A is not double a) { yield return (p.X, p.Y, PegR); yield break; }
-        foreach (var k in new[] { -1, 0, 1 })
-            yield return (p.X + k * BrickHalf * Math.Cos(a), p.Y + k * BrickHalf * Math.Sin(a), BrickR);
+        double ux = Math.Cos(a), uy = Math.Sin(a), c = p.C ?? 0;
+        foreach (var k in new[] { -9.0, -3, 3, 9 })
+        {
+            // Point at arc length k along the brick's centre line.
+            double along = c == 0 ? k : Math.Sin(k * c) / c, across = c == 0 ? 0 : (1 - Math.Cos(k * c)) / c;
+            yield return (p.X + ux * along - uy * across, p.Y + uy * along + ux * across, BrickR);
+        }
+    }
+
+    // Curvature at point i of a shape: how fast the direction turns per unit length, averaged over
+    // neighbours that continue the same stroke (so the jump from one spoke or row to the next is ignored).
+    static double? CurveAt(List<(double x, double y, double? a)> pts, int i)
+    {
+        if (pts[i].a is not double a) return null;
+        double sum = 0; int n = 0;
+        foreach (var j in new[] { i - 1, i + 1 })
+        {
+            if (j < 0 || j >= pts.Count || pts[j].a is not double b) continue;
+            double dx = pts[j].x - pts[i].x, dy = pts[j].y - pts[i].y, d = Dist(dx, dy), sign = j > i ? 1 : -1;
+            if (d < 1 || d > Spacing * 1.6 || sign * (dx * Math.Cos(a) + dy * Math.Sin(a)) / d < 0.85) continue;
+            double turn = Math.IEEERemainder(b - a, 2 * Math.PI) * sign;
+            sum += turn / d; n++;
+        }
+        if (n == 0) return null;
+        double k = sum / n;
+        return Math.Abs(k) < MinCurve ? null : Math.Clamp(k, -MaxCurve, MaxCurve);
     }
 
     // The board is split into 2-4 horizontal bands with clear lanes between them. Each band holds
@@ -246,9 +276,9 @@ public static class LevelGenerator
         List<int> shapeOf = [];
         List<int> used = [];
         int shape = 0;
-        void Add(double x, double y, double? a)
+        void Add(double x, double y, double? a, double? c)
         {
-            var peg = new Peg(Math.Round(x, 2), Math.Round(y, 2), a is double v ? Math.Round(v, 3) : null, "blue");
+            var peg = new Peg(Math.Round(x, 2), Math.Round(y, 2), a is double v ? Math.Round(v, 3) : null, "blue", c is double k ? Math.Round(k, 4) : null);
             var mine = Samples(peg).ToList();
             if (mine.Any(m => m.x < 45 || m.x > W - 45 || m.y < 125 || m.y > 495)) return;
             for (int i = 0; i < pegs.Count; i++)
@@ -267,12 +297,14 @@ public static class LevelGenerator
             shape++;
             used.Add(kind);
             bool bricks = kind is Posts or Sunburst or Rows || kind is not (Grid or Halo) && rng.Next() < 0.6;
-            foreach (var (x, y, a) in Shape(rng, kind, cx, cy, rx, ry))
+            var pts = Shape(rng, kind, cx, cy, rx, ry).ToList();
+            for (int i = 0; i < pts.Count; i++)
             {
+                var (x, y, a) = pts[i];
                 if (centred && x > W / 2 + 1) continue;
-                double? angle = bricks ? a : null;
-                Add(x, y, angle);
-                Add(W - x, y, angle is double v ? Math.PI - v : null);
+                double? angle = bricks ? a : null, curve = bricks ? CurveAt(pts, i) : null;
+                Add(x, y, angle, curve);
+                Add(W - x, y, angle is double v ? Math.PI - v : null, -curve); // a mirror bends the other way
             }
         }
         // Tall shapes only go in tall bands, or they come out tiny.
@@ -337,13 +369,16 @@ public static class LevelGenerator
     {
         var tiers = new[] { 0, 5, 30 };
         var used = new HashSet<string>();
+        int curved = 0;
         for (int i = 0; i < 300; i++)
         {
             var lv = Generate("seed" + i, tiers[i % 3]);
             used.Add(lv.Power);
+            curved += lv.Pegs.Count(p => p.C != null);
             if (lv.Pegs.Count < 45) throw new Exception($"seed{i}: only {lv.Pegs.Count} pegs");
             if (lv.Pegs.Count(p => p.Type == "orange") < 15) throw new Exception($"seed{i}: too few orange");
             if (lv.Pegs.Count(p => p.Type == "green") != 2) throw new Exception($"seed{i}: green count");
+            if (lv.Pegs.Any(p => p.C is double c && (p.A == null || Math.Abs(c) > MaxCurve + 1e-4))) throw new Exception($"seed{i}: bad curve");
             for (int a = 0; a < lv.Pegs.Count; a++)
                 for (int b = a + 1; b < lv.Pegs.Count; b++)
                     foreach (var s in Samples(lv.Pegs[a])) foreach (var t in Samples(lv.Pegs[b]))
@@ -352,6 +387,7 @@ public static class LevelGenerator
                 throw new Exception($"seed{i}: not deterministic");
         }
         if (used.Count != Powers.Length) throw new Exception("some character never chosen");
+        if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
         Console.WriteLine("selftest ok");
     }
 }
