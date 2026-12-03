@@ -416,61 +416,43 @@ function paintCharacter(c, kind, look, time) {
   c.restore();
 }
 
-// The free-ball bucket: a cup with a black mouth and long, low gold ramps down to the floor.
-// Rim knobs and ramp bars are drawn exactly where game.js collides with them.
+// The free-ball bucket: one piece. A single gold trim runs up the left ramp, round the rim and
+// down the right ramp, drawn exactly as thick as the ramps' collision capsules (RAMP_R).
 // Call with front=false before the balls and true after, so a caught ball drops inside.
 function drawBucket(c, x, width, time, front) {
-  const half = width / 2, y = BUCKET_Y, base = y + RAMP_H, outer = half + RAMP_W;
+  const half = width / 2, y = BUCKET_Y, base = y + RAMP_H, outer = half + RAMP_W, t = RAMP_R * 2;
+  const gold = gradient(c, 0, y - 10, 0, base + 4, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e');
   const stroke = (style, line, draw) => { c.strokeStyle = style; c.lineWidth = line; c.beginPath(); draw(); c.stroke(); };
-  const gold = (y0, y1) => gradient(c, 0, y0, 0, y1, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e');
   c.lineCap = c.lineJoin = 'round';
   if (!front) {
     oval(c, x, base + 3, outer + 6, 6, '#0006'); // shadow on the floor
     path(c, '#000', () => c.ellipse(x, y, half, 8, 0, 0, 7)); // the mouth: black inside
-    path(c, gradient(c, 0, y - 8, 0, y + 2, '#2a2a30', '#000000'), () => { // far inner wall catches a little light
+    path(c, gradient(c, 0, y - 8, 0, y + 2, '#26262c', '#000000'), () => { // far inner wall catches a little light
       c.ellipse(x, y, half - 1, 7, 0, Math.PI, 0);
       c.ellipse(x, y + 3, half - 4, 5, 0, 0, Math.PI, true);
     });
-    stroke('#2a1204', 7, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0)); // back half of the rim
-    stroke(gold(y - 10, y + 4), 4.5, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
+    const back = () => c.ellipse(x, y, half, 8, 0, Math.PI, 0);
+    stroke('#2a1204', t + 3, back);
+    stroke(gold, t, back);
     return;
   }
-  for (const d of [-1, 1]) { // ramps: a low wedge with a gold bar along the top
-    const tx = x + d * half, ox = x + d * outer;
-    path(c, gradient(c, 0, y, 0, base, '#1b6a62', '#0a3a36', '#04201e'), () => { c.moveTo(tx, y); c.lineTo(ox, base + 2); c.lineTo(tx, base + 2); c.closePath(); });
-    stroke('#2a1204', 2, () => { c.moveTo(tx, y); c.lineTo(ox, base + 2); });
-    for (const k of [0.35, 0.7]) disc(c, tx + (ox - tx) * k, y + RAMP_H * k + 6, 1.4, '#7ee8d4aa'); // rivets
-    const bar = () => { c.moveTo(tx, y); c.lineTo(ox, base); };
-    stroke('#2a1204', RAMP_R * 2 + 3, bar);
-    stroke(gold(y - 6, base + 6), RAMP_R * 2, bar); // exactly the collision thickness
-    stroke('#fffbe6cc', 1.4, () => { c.moveTo(tx + d * 3, y - 3.5); c.lineTo(ox, base - 3.5); });
-  }
-  // cup body: lit like a polished cylinder
-  path(c, gradient(c, x - half, 0, x + half, 0, '#04201e', '#1f9a88', '#8ff2de', '#24a090', '#0a3a36', '#031614'), () => {
-    c.moveTo(x - half, y);
+  // body: ramps and cup as one shape, lit like polished metal
+  path(c, gradient(c, x - outer, 0, x + outer, 0, '#031614', '#0e5a52', '#1f9a88', '#8ff2de', '#24a090', '#0e5a52', '#031614'), () => {
+    c.moveTo(x - outer, base + 4);
+    c.lineTo(x - half, y);
     c.ellipse(x, y, half, 8, 0, Math.PI, 0, true);
-    c.lineTo(x + half, base + 2);
-    c.lineTo(x - half, base + 2);
+    c.lineTo(x + outer, base + 4);
     c.closePath();
   });
-  stroke('#2a1204', 2, () => { c.moveTo(x - half, y); c.lineTo(x - half, base + 2); c.moveTo(x + half, y); c.lineTo(x + half, base + 2); });
-  c.fillStyle = `hsl(48 100% ${74 + Math.sin(time * 5) * 12}%)`;
-  c.font = `bold ${width < 100 ? 8 : 10}px "Fredoka", "Trebuchet MS", system-ui, sans-serif`;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.lineWidth = 2.5;
-  c.strokeStyle = '#03201c';
-  c.strokeText('FREE BALL', x, y + 13);
-  c.fillText('FREE BALL', x, y + 13);
-  // front half of the rim: a gold tube
-  stroke('#2a1204', 7, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
-  stroke(gold(y - 2, y + 12), 4.5, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
-  stroke('#fffbe6aa', 1, () => c.ellipse(x, y - 1, half - 1, 7, 0, 0.4, Math.PI - 0.4));
-  for (const s of [-1, 1]) { // rim knobs
-    const kx = x + s * half;
-    disc(c, kx, y + 1.5, RIM_R + 1.5, '#0008');
-    disc(c, kx, y, RIM_R + 1.5, '#2a1204');
-    disc(c, kx, y, RIM_R, radial(c, kx, y, RIM_R, '#ffffff', '#ffe08a', '#c48a22', '#6a3e08'));
-    oval(c, kx - 2, y - 2.6, 2.6, 1.6, '#ffffffdd', -0.5);
-  }
+  path(c, '#00000040', () => c.ellipse(x, base + 2, half + RAMP_W * 0.6, 5, 0, 0, 7)); // shade where it meets the floor
+  // trim: one unbroken path, so the ramps and rim read as a single piece
+  const trim = (dy = 0) => {
+    c.moveTo(x - outer, base + dy);
+    c.lineTo(x - half, y + dy);
+    c.ellipse(x, y + dy, half, 8, 0, Math.PI, 0, true);
+    c.lineTo(x + outer, base + dy);
+  };
+  stroke('#2a1204', t + 3, trim);
+  stroke(gold, t, trim);
+  stroke('#fffbe6b0', 1.3, () => trim(-RAMP_R * 0.55));
 }

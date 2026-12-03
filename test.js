@@ -27,7 +27,6 @@ function depth(g, b) {
   }
   const bx = G.bucketX(g), half = G.bucketWidth(g) / 2;
   for (const d of [-1, 1]) {
-    worst = Math.max(worst, into(bx + d * half, G.BUCKET_Y, G.RIM_R));
     const x1 = bx + d * half, y1 = G.BUCKET_Y, dx = d * G.RAMP_W, dy = G.RAMP_H;
     const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / (dx * dx + dy * dy)));
     worst = Math.max(worst, into(x1 + t * dx, y1 + t * dy, G.RAMP_R));
@@ -96,16 +95,17 @@ for (const power of Object.keys(G.CHARACTERS)) {
   assert(caught > 10 && bounced > 10, `caught ${caught}, bounced ${bounced}`);
 }
 
-// The moving bucket bats a ball away: a ball resting just ahead of the right rim leaves faster than the bucket moves.
+// The moving bucket knocks a ball away: a ball touching the top of the right ramp as it sweeps in gets launched.
 {
   const g = G.createGame('bat', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
   g.pegs = [];
   g.time = 0; // bucket centred and moving right at full speed
   g.state = 'flying';
   const rim = G.bucketX(g) + G.bucketWidth(g) / 2;
-  g.balls = [{ x: rim + G.RIM_R + G.BALL_R + 1, y: G.BUCKET_Y - 1, vx: 0, vy: 0, age: 0, lowestY: 0, stall: 0, fire: false }];
+  g.balls = [{ x: rim + G.RAMP_R + G.BALL_R + 1, y: G.BUCKET_Y - 1, vx: 0, vy: 0, age: 0, lowestY: 0, stall: 0, fire: false }];
   for (let i = 0; i < 12; i++) G.step(g);
-  assert(g.balls[0].vx > 400, `rim should bat the ball away, got vx ${g.balls[0].vx.toFixed(0)}`);
+  const sp = Math.hypot(g.balls[0].vx, g.balls[0].vy);
+  assert(sp > 100, `moving ramp should knock the ball away, got speed ${sp.toFixed(0)}`);
 }
 
 // The aim guide (and Wise Eye's 3-bounce guide) is exactly where the real ball goes.

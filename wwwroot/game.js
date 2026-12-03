@@ -5,7 +5,9 @@ const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a ra
 // "dying" after a few hits. Only soft touches are damped, so a resting ball still settles.
 const GRAVITY = 1050, LAUNCH_SPEED = 760, BOUNCE = 0.85, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
 const LAUNCHER = { x: W / 2, y: 24 };
-const BUCKET_Y = 580, RIM_R = 7, RAMP_W = 52, RAMP_H = 20, RAMP_R = 5; // gentle ramps either side of the opening, down to the floor
+// The bucket: gentle ramps either side of the opening, down to the floor. Each ramp is a
+// capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
+const BUCKET_Y = 580, RAMP_W = 52, RAMP_H = 20, RAMP_R = 4;
 const STEP = 1 / 240;
 
 // One character per level; hitting a green peg uses its power.
@@ -156,7 +158,7 @@ function collide(ball, cx, cy, r, solid = true) {
 
 const bucketWidth = g => (g.wide ? 180 : 84);
 // The path is the same at either width, so Big Basket widens it in place instead of making it jump.
-const BUCKET_TRAVEL = W / 2 - 90 - RIM_R - RAMP_W, BUCKET_SPEED = 1.1;
+const BUCKET_TRAVEL = W / 2 - 90 - RAMP_R - RAMP_W, BUCKET_SPEED = 1.1;
 const bucketX = g => W / 2 + Math.sin(g.time * BUCKET_SPEED) * BUCKET_TRAVEL;
 const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * BUCKET_TRAVEL;
 
@@ -168,7 +170,6 @@ function collideBucket(g, ball) {
   ball.vx -= vb;
   for (let pass = 0; pass < 2; pass++)
     for (const d of [-1, 1]) {
-      touched = collide(ball, bx + d * half, BUCKET_Y, RIM_R) || touched;
       touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R) || touched;
     }
   ball.vx += vb;
@@ -278,7 +279,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, predictPath, BUCKET_Y, RIM_R, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
+    W, H, PEG_R, BALL_R, STEP, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText,
   };
 }
