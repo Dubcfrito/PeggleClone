@@ -27,125 +27,134 @@ public sealed class Rng
 public static class LevelGenerator
 {
     public const int W = 800, PegR = 10, BrickR = 7, BrickHalf = 10, BallR = 8;
-    static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Scatter", "Chevron", "Sunburst", "Halo"];
+    static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Chevron", "Sunburst", "Halo", "Rows"];
+    const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13;
     static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide"];
+    const double Spacing = 37; // centre-to-centre along a shape
 
-    // Points (x, y, tangent angle or null for a round peg) for the left half; Generate mirrors them.
-    static List<(double x, double y, double? a)> ShapePoints(Rng r, int kind)
+    // Evenly spaced points along a polyline: (x, y, direction).
+    static IEnumerable<(double x, double y, double? a)> Along(params (double x, double y)[] v)
     {
-        double cx = r.Between(100, 400), cy = r.Between(150, 440);
-        var pts = new List<(double x, double y, double? a)>();
+        double carry = 0;
+        for (int i = 0; i + 1 < v.Length; i++)
+        {
+            var (x1, y1) = v[i]; var (x2, y2) = v[i + 1];
+            double len = Dist(x2 - x1, y2 - y1), a = Math.Atan2(y2 - y1, x2 - x1);
+            for (double d = carry; d <= len; d += Spacing) yield return (x1 + (x2 - x1) * d / len, y1 + (y2 - y1) * d / len, a);
+            carry = Spacing - (len - carry) % Spacing;
+            if (carry >= Spacing) carry -= Spacing;
+        }
+    }
+
+    // Evenly spaced points round an ellipse arc from angle t0 to t1.
+    static IEnumerable<(double x, double y, double? a)> Ellipse(double cx, double cy, double ex, double ey, double t0, double t1)
+    {
+        double len = Math.Abs(t1 - t0) * Math.Sqrt((ex * ex + ey * ey) / 2);
+        int n = Math.Max(1, (int)(len / Spacing));
+        bool closed = Math.Abs(Math.Abs(t1 - t0) - 2 * Math.PI) < 1e-9;
+        for (int i = 0; i <= n - (closed ? 1 : 0); i++)
+        {
+            double t = t0 + (t1 - t0) * i / n;
+            yield return (cx + ex * Math.Cos(t), cy + ey * Math.Sin(t), Math.Atan2(ey * Math.Cos(t), -ex * Math.Sin(t)));
+        }
+    }
+
+    // One whole shape filling the box centred on (cx, cy) with half-size (rx, ry).
+    // A null angle means a round peg regardless of style.
+    static IEnumerable<(double x, double y, double? a)> Shape(Rng r, int kind, double cx, double cy, double rx, double ry)
+    {
+        double R = Math.Min(rx, ry);
         switch (kind)
         {
-            case 0: // ring
-            {
-                double rad = r.Between(45, 100); int n = (int)(2 * Math.PI * rad / 37);
-                for (int i = 0; i < n; i++) { double a = (double)i / n * 2 * Math.PI; pts.Add((cx + rad * Math.Cos(a), cy + rad * Math.Sin(a), a + Math.PI / 2)); }
-                break;
-            }
+            case 0: return Ellipse(cx, cy, Math.Min(rx, ry * 1.5), ry, 0, 2 * Math.PI); // ring
             case 1: // wave
             {
-                double amp = r.Between(10, 40), f = r.Between(0.015, 0.03);
-                for (double x = 55; x <= 400; x += 38) pts.Add((x, cy + amp * Math.Sin(x * f), Math.Atan(amp * f * Math.Cos(x * f))));
-                break;
+                double k = 2 * Math.PI / r.Between(rx * 0.7, rx * 1.4), ph = r.Between(0, 2 * Math.PI), amp = ry * 0.75;
+                var pts = new List<(double, double, double?)>();
+                for (double x = cx - rx; x <= cx + rx; x += Spacing)
+                    pts.Add((x, cy + amp * Math.Sin(k * (x - cx) + ph), Math.Atan(amp * k * Math.Cos(k * (x - cx) + ph))));
+                return pts;
             }
-            case 2: // diagonal line
+            case 2: { double s = r.Next() < 0.5 ? -1 : 1; return Along((cx - rx, cy - s * ry), (cx + rx, cy + s * ry)); } // slope
+            case Grid: // staggered grid of round pegs
             {
-                double a = r.Between(-0.7, 0.7);
-                for (int i = -4; i <= 4; i++) pts.Add((cx + i * 37 * Math.Cos(a), cy + i * 37 * Math.Sin(a), a));
-                break;
-            }
-            case 3: // staggered grid, round pegs
-            {
-                int rows = 2 + r.Int(3), cols = 3 + r.Int(4);
-                for (int i = 0; i < rows; i++) for (int c = 0; c < cols; c++) pts.Add((cx + (c - cols / 2.0) * 46 + (i % 2) * 23, cy + i * 40, null));
-                break;
+                int cols = Math.Min(8, (int)(2 * rx / 50)) + 1, rows = Math.Min(4, (int)(2 * ry / 42) + 1);
+                var pts = new List<(double, double, double?)>();
+                for (int i = 0; i < rows; i++)
+                    for (int c = 0; c < cols - i % 2; c++)
+                        pts.Add((cx + (c - (cols - 1 - i % 2) / 2.0) * 50, cy + (i - (rows - 1) / 2.0) * 42, null));
+                return pts;
             }
             case 4: // arc, bulging up or down
             {
-                double rad = r.Between(90, 190); int dir = r.Next() < 0.5 ? -1 : 1, n = (int)(rad * 2.2 / 37);
-                for (int i = 0; i <= n; i++)
-                {
-                    double a = Math.PI / 2 + ((double)i / n - 0.5) * 2.2;
-                    pts.Add((cx + rad * Math.Cos(a), cy + dir * (rad * Math.Sin(a) - rad * 0.7), Math.Atan2(dir * Math.Cos(a), -Math.Sin(a))));
-                }
-                break;
+                double dir = r.Next() < 0.5 ? -1 : 1;
+                return Ellipse(cx, cy + dir * ry, rx, 2 * ry, dir < 0 ? 0 : Math.PI, dir < 0 ? Math.PI : 2 * Math.PI);
             }
             case 5: // spiral
             {
-                double turns = r.Between(1.5, 2.5), r0 = r.Between(15, 30), r1 = r.Between(80, 130);
-                int n = (int)((r0 + r1) / 2 * turns * 2 * Math.PI / 37);
-                for (int i = 0; i <= n; i++)
-                {
-                    double t = (double)i / n, a = t * turns * 2 * Math.PI, rad = r0 + (r1 - r0) * t;
-                    pts.Add((cx + rad * Math.Cos(a), cy + rad * Math.Sin(a), a + Math.PI / 2));
-                }
-                break;
+                double turns = r.Between(1.6, 2.4), r0 = R * 0.2;
+                var pts = new List<(double, double, double?)>();
+                for (double t = 0, rad = r0; t < turns * 2 * Math.PI; t += Spacing / Math.Max(rad, 1), rad = r0 + (R - r0) * t / (turns * 2 * Math.PI))
+                    pts.Add((cx + rad * Math.Cos(t), cy + rad * Math.Sin(t), t + Math.PI / 2));
+                return pts;
             }
             case 6: // zigzag
             {
-                double amp = r.Between(15, 35), tilt = Math.Atan2(2 * amp, 40);
-                int i = 0;
-                for (double x = 55; x <= 400; x += 40, i++) pts.Add((x, cy + (i % 2 == 1 ? amp : -amp), i % 2 == 1 ? -tilt : tilt));
-                break;
+                int n = Math.Max(2, (int)(2 * rx / 60));
+                return Along(Enumerable.Range(0, n + 1).Select(i => (cx - rx + 2 * rx * i / n, cy + (i % 2 == 0 ? -ry : ry) * 0.7)).ToArray());
             }
-            case 7: // upright posts
+            case Posts: // upright posts
             {
-                double gap = r.Between(70, 110), x0 = r.Between(60, 120);
-                for (int c = 0; c < 4; c++) for (int k = -1; k <= 1; k++) pts.Add((x0 + c * gap, cy + k * 40, Math.PI / 2));
-                break;
+                int cols = Math.Max(2, (int)(2 * rx / 80) + 1), tall = Math.Max(1, Math.Min(3, (int)(2 * ry / 36) + 1));
+                var pts = new List<(double, double, double?)>();
+                for (int c = 0; c < cols; c++)
+                    for (int k = 0; k < tall; k++)
+                        pts.Add((cx - rx + 2 * rx * c / (cols - 1), cy + (k - (tall - 1) / 2.0) * 36, Math.PI / 2));
+                return pts;
             }
-            case 8: // heart, centred
+            case Heart:
             {
-                double s = r.Between(5, 9); const int n = 30;
-                for (int i = 0; i <= n; i++)
+                double s = Math.Min(rx / 16, ry / 15);
+                var pts = new List<(double, double, double?)>();
+                for (int i = 0; i < 60; i++)
                 {
-                    double t = Math.PI + (double)i / n * Math.PI;
+                    double t = i / 60.0 * 2 * Math.PI;
                     double hy = 13 * Math.Cos(t) - 5 * Math.Cos(2 * t) - 2 * Math.Cos(3 * t) - Math.Cos(4 * t);
                     double dy = 13 * Math.Sin(t) - 10 * Math.Sin(2 * t) - 6 * Math.Sin(3 * t) - 4 * Math.Sin(4 * t);
-                    pts.Add((W / 2 + s * 16 * Math.Pow(Math.Sin(t), 3), cy - s * hy, Math.Atan2(dy, 48 * Math.Sin(t) * Math.Sin(t) * Math.Cos(t))));
+                    pts.Add((cx + s * 16 * Math.Pow(Math.Sin(t), 3), cy - s * hy - s, Math.Atan2(dy, 48 * Math.Sin(t) * Math.Sin(t) * Math.Cos(t))));
                 }
-                break;
+                return pts; // dense on purpose: the overlap check thins it out evenly enough
             }
-            case 9: // diamond
+            case 9: { double dx = Math.Min(rx, ry * 1.3); return Along((cx, cy - ry), (cx + dx, cy), (cx, cy + ry), (cx - dx, cy), (cx, cy - ry)); } // diamond
+            case 10: { double s = r.Next() < 0.5 ? -1 : 1; return Along((cx - rx, cy - s * ry), (cx, cy + s * ry), (cx + rx, cy - s * ry)); } // chevron
+            case Sunburst: // bricks pointing out from a centre
             {
-                double d = r.Between(50, 110); int n = (int)(d * Math.Sqrt(2) / 37);
-                (double x, double y)[] v = [(cx, cy - d), (cx + d, cy), (cx, cy + d), (cx - d, cy)];
-                for (int e = 0; e < 4; e++)
+                int spokes = 6 + r.Int(5);
+                var pts = new List<(double, double, double?)>();
+                for (int sp = 0; sp < spokes; sp++)
                 {
-                    var (x1, y1) = v[e]; var (x2, y2) = v[(e + 1) % 4];
-                    for (int k = 0; k < n; k++) pts.Add((x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n, Math.Atan2(y2 - y1, x2 - x1)));
+                    double t = (sp + 0.5) / spokes * 2 * Math.PI;
+                    for (double rad = Math.Max(26, R * 0.3); rad <= R; rad += 36) pts.Add((cx + rad * Math.Cos(t), cy + rad * Math.Sin(t), t));
                 }
-                break;
+                return pts;
             }
-            case 10: // scatter, round pegs
-                for (int i = 6 + r.Int(8); i > 0; i--) pts.Add((r.Between(60, 400), r.Between(130, 490), null));
-                break;
-            case 11: // chevron: one long slope that mirrors into a V or a roof
+            case Halo: // two rings of round pegs
             {
-                double a = r.Between(0.15, 0.5) * (r.Next() < 0.5 ? -1 : 1);
-                for (double x = 55; x <= 400; x += 37 / Math.Cos(a)) pts.Add((x, cy + (x - 228) * Math.Tan(a), a));
-                break;
+                var outer = Ellipse(cx, cy, R, R, 0, 2 * Math.PI).Select(p => (p.x, p.y, (double?)null));
+                return R * 0.5 < 30 ? outer : outer.Concat(Ellipse(cx, cy, R * 0.5, R * 0.5, 0, 2 * Math.PI).Select(p => (p.x, p.y, (double?)null)));
             }
-            case 12: // sunburst: bricks pointing out from a centre
+            default: // rows: two or three staggered rows of flat bricks
             {
-                int spokes = 6 + r.Int(5); double r0 = r.Between(25, 40);
-                for (int s = 0; s < spokes; s++)
+                int rows = ry < 40 ? 2 : 3;
+                var pts = new List<(double, double, double?)>();
+                for (int i = 0; i < rows; i++)
                 {
-                    double a = (double)s / spokes * 2 * Math.PI;
-                    for (int k = 0; k < 3; k++) { double rad = r0 + k * 36; pts.Add((cx + rad * Math.Cos(a), cy + rad * Math.Sin(a), a)); }
+                    double y = cy + (i - (rows - 1) / 2.0) * Math.Min(ry, 50), shift = i % 2 * Spacing / 2;
+                    for (double x = cx - rx + shift; x <= cx + rx; x += Spacing + 8) pts.Add((x, y, 0.0));
                 }
-                break;
+                return pts;
             }
-            default: // halo: two concentric rings of round pegs
-                foreach (var rad in new[] { r.Between(40, 60), r.Between(95, 120) })
-                {
-                    int n = (int)(2 * Math.PI * rad / 40);
-                    for (int i = 0; i < n; i++) { double a = (double)i / n * 2 * Math.PI; pts.Add((cx + rad * Math.Cos(a), cy + rad * Math.Sin(a), null)); }
-                }
-                break;
         }
-        return pts;
     }
 
     static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
@@ -158,46 +167,102 @@ public static class LevelGenerator
             yield return (p.X + k * BrickHalf * Math.Cos(a), p.Y + k * BrickHalf * Math.Sin(a), BrickR);
     }
 
+    // The board is split into 2-4 horizontal bands with clear lanes between them. Each band holds
+    // one centred shape, a mirrored pair, or a small centre piece flanked by a pair. Each shape is
+    // all bricks or all round pegs, so the layout reads at a glance.
     // tier 0 = normal; challenge N passes N so levels get more oranges as you climb.
     public static Level Generate(string seed, int tier = 0)
     {
         var rng = new Rng(seed);
-        var pegs = new List<Peg>();
-        var shapeOf = new List<int>();
+        List<Peg> pegs = [];
+        List<int> shapeOf = [];
+        List<int> used = [];
         int shape = 0;
         void Add(double x, double y, double? a)
         {
             var peg = new Peg(Math.Round(x, 2), Math.Round(y, 2), a is double v ? Math.Round(v, 3) : null, "blue");
             var mine = Samples(peg).ToList();
-            if (mine.Any(m => m.x < 40 || m.x > W - 40 || m.y < 120 || m.y > 500)) return;
+            if (mine.Any(m => m.x < 45 || m.x > W - 45 || m.y < 125 || m.y > 495)) return;
             for (int i = 0; i < pegs.Count; i++)
             {
                 // Same shape may sit close; different shapes keep a gap the ball fits through.
-                double gap = shapeOf[i] != shape ? BallR * 2 + 2 : a != null && pegs[i].A != null ? 1 : 15;
+                double gap = shapeOf[i] != shape ? BallR * 2 + 6 : a != null && pegs[i].A != null ? 1 : 15;
                 foreach (var p in Samples(pegs[i]))
                     if (mine.Any(m => Dist(m.x - p.x, m.y - p.y) < m.r + p.r + gap)) return;
             }
             pegs.Add(peg);
             shapeOf.Add(shape);
         }
-        var kinds = Enumerable.Range(0, 3).Select(_ => rng.Int(Names.Length)).ToArray();
-        for (int i = 0; i < 160 && pegs.Count < 90; i++)
+        // Places one shape; mirrored adds its reflection, centred keeps only the left half and reflects it.
+        void Place(int kind, double cx, double cy, double rx, double ry, bool centred)
         {
-            bool bricks = rng.Next() < 0.65;
             shape++;
-            foreach (var (x, y, a) in ShapePoints(rng, kinds[rng.Int(3)]))
+            used.Add(kind);
+            bool bricks = kind is Posts or Sunburst or Rows || kind is not (Grid or Halo) && rng.Next() < 0.6;
+            foreach (var (x, y, a) in Shape(rng, kind, cx, cy, rx, ry))
             {
+                if (centred && x > W / 2 + 1) continue;
                 double? angle = bricks ? a : null;
                 Add(x, y, angle);
                 Add(W - x, y, angle is double v ? Math.PI - v : null);
             }
         }
+        // Round shapes (ring, spiral, heart, diamond, sunburst, halo) only go in tall bands, or they come out tiny.
+        int Pick(bool centred, int avoid, double ry)
+        {
+            while (true)
+            {
+                int k = rng.Int(Names.Length);
+                bool round = k is 0 or 5 or Heart or 9 or Sunburst or Halo;
+                if (k != avoid && (centred || k != Heart) && (!round || ry >= 50)) return k;
+            }
+        }
+
+        // Several layouts are tried; the fullest one is kept.
+        (List<Peg> pegs, List<int> used) best = ([], []);
+        for (int attempt = 0; attempt < 8 && best.pegs.Count < 70; attempt++)
+        {
+            pegs = []; shapeOf.Clear(); used = [];
+            int bands = 2 + rng.Int(3), last = -1;
+            const double top = 135, bottom = 485, lane = 26;
+            var weights = Enumerable.Range(0, bands).Select(_ => rng.Between(0.7, 1.3)).ToArray();
+            double room = bottom - top - lane * (bands - 1), y0 = top;
+            for (int b = 0; b < bands; b++)
+            {
+                double h = room * weights[b] / weights.Sum(), cy = y0 + h / 2, ry = Math.Max(14, h / 2 - 6);
+                y0 += h + lane;
+                switch (rng.Int(3))
+                {
+                    case 0: // one centred shape
+                        Place(last = Pick(true, last, ry), W / 2, cy, rng.Between(220, 340), ry, true);
+                        break;
+                    case 1: // a mirrored pair
+                    {
+                        double cx = rng.Between(150, 250), rx = Math.Min(cx - 50, W / 2 - cx - 20);
+                        Place(last = Pick(false, last, ry), cx, cy, rx, ry, false);
+                        break;
+                    }
+                    default: // centre piece flanked by a pair
+                    {
+                        double rc = Math.Min(rng.Between(60, 100), ry * 1.6), cx = rng.Between(130, 170);
+                        int k = Pick(true, last, ry);
+                        Place(k, W / 2, cy, rc, ry, true);
+                        double rx = Math.Min(cx - 50, W / 2 - rc - cx - 30);
+                        if (rx > 35) Place(last = Pick(false, k, ry), cx, cy, rx, ry, false);
+                        break;
+                    }
+                }
+            }
+            if (pegs.Count > best.pegs.Count) best = (pegs, used);
+        }
+        (pegs, used) = best;
+
         var order = Enumerable.Range(0, pegs.Count).ToArray();
         for (int i = order.Length - 1; i > 0; i--) { int j = rng.Int(i + 1); (order[i], order[j]) = (order[j], order[i]); }
         int oranges = tier > 0 ? Math.Min(Math.Min(40, 22 + 2 * tier), pegs.Count / 2) : Math.Min(25, pegs.Count / 3);
         for (int i = 0; i < order.Length; i++)
             pegs[order[i]] = pegs[order[i]] with { Type = i < oranges ? "orange" : i < oranges + 2 ? "green" : "blue" };
-        var name = string.Join(" · ", kinds.Distinct().Select(k => Names[k]));
+        var name = string.Join(" · ", used.Distinct().Select(k => Names[k]));
         return new Level(seed, name, Powers[rng.Int(Powers.Length)], 10, pegs);
     }
 

@@ -13,6 +13,28 @@ function level(power = 'multi') {
   return { name: 'Test', power, balls: 10, pegs };
 }
 
+// How far a ball sits inside the nearest solid thing (pegs, bucket rims, ramps); 0 = not inside.
+function depth(g, b) {
+  const into = (cx, cy, r) => Math.max(0, G.BALL_R + r - Math.hypot(b.x - cx, b.y - cy));
+  let worst = 0;
+  if (!b.fire) for (const p of g.pegs) {
+    let cx = p.x, cy = p.y, r = G.PEG_R;
+    if (p.a !== undefined) {
+      const ux = Math.cos(p.a), uy = Math.sin(p.a), t = Math.max(-10, Math.min(10, (b.x - p.x) * ux + (b.y - p.y) * uy));
+      cx += t * ux; cy += t * uy; r = 7;
+    }
+    worst = Math.max(worst, into(cx, cy, r));
+  }
+  const bx = G.bucketX(g), half = G.bucketWidth(g) / 2;
+  for (const d of [-1, 1]) {
+    worst = Math.max(worst, into(bx + d * half, G.BUCKET_Y, G.RIM_R));
+    const x1 = bx + d * half, y1 = G.BUCKET_Y, dx = d * G.WEDGE, dy = G.WEDGE;
+    const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / (dx * dx + dy * dy)));
+    worst = Math.max(worst, into(x1 + t * dx, y1 + t * dy, G.RAMP_R));
+  }
+  return worst;
+}
+
 function play(seed, angles, power) {
   const g = G.createGame(seed, level(power));
   const seen = new Set();
@@ -23,6 +45,7 @@ function play(seed, angles, power) {
       G.step(g);
       assert(++steps < 240 * 120, `shot never ended (seed ${seed}, ${power})`);
       assert(g.balls.every(b => Number.isFinite(b.x + b.y)), 'ball position broke');
+      for (const b of g.balls) assert(depth(g, b) < 0.5, `ball ${depth(g, b).toFixed(2)}px inside something (seed ${seed}, ${power})`);
     }
     for (const e of g.events.splice(0)) seen.add(e.type);
   }
@@ -53,6 +76,45 @@ for (const power of Object.keys(G.CHARACTERS)) {
   g.balls = [{ x: 345, y: 520, vx: 0, vy: 200, age: 0, lowestY: 520, stall: 0, fire: false }];
   for (let i = 0; i < 240 * 2 && g.balls.length; i++) G.step(g);
   assert(!g.events.some(e => e.type === 'bucket'), 'ball on the wedge was caught');
+}
+// Balls dropped all along the moving bucket never sink into it, and the ones that hit a ramp or rim bounce off.
+{
+  let caught = 0, bounced = 0;
+  for (let i = 0; i < 400; i++) {
+    const g = G.createGame('b' + i, { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+    g.pegs = [];
+    g.time = i * 0.037;
+    g.state = 'flying';
+    g.balls = [{ x: 40 + (i * 1.79) % 720, y: 420, vx: (i % 5 - 2) * 40, vy: 150, age: 0, lowestY: 420, stall: 0, fire: false }];
+    while (g.balls.length) {
+      G.step(g);
+      for (const b of g.balls) assert(depth(g, b) < 0.5, `ball ${depth(g, b).toFixed(2)}px inside the bucket (drop ${i})`);
+      if (g.balls[0]?.vy < 0) { bounced++; break; }
+    }
+    caught += g.events.some(e => e.type === 'bucket');
+  }
+  assert(caught > 10 && bounced > 10, `caught ${caught}, bounced ${bounced}`);
+}
+
+// The moving bucket bats a ball away: a ball resting just ahead of the right rim leaves faster than the bucket moves.
+{
+  const g = G.createGame('bat', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+  g.pegs = [];
+  g.time = 0; // bucket centred and moving right at full speed
+  g.state = 'flying';
+  const rim = G.bucketX(g) + G.bucketWidth(g) / 2;
+  g.balls = [{ x: rim + G.RIM_R + G.BALL_R + 1, y: G.BUCKET_Y - 1, vx: 0, vy: 0, age: 0, lowestY: 0, stall: 0, fire: false }];
+  for (let i = 0; i < 12; i++) G.step(g);
+  assert(g.balls[0].vx > 400, `rim should bat the ball away, got vx ${g.balls[0].vx.toFixed(0)}`);
+}
+
+// A long high bounce in open air is never "unstuck": no sideways shove out of nowhere.
+{
+  const g = G.createGame('air', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+  g.pegs = [];
+  g.state = 'flying';
+  g.balls = [{ x: 200, y: 500, vx: 0, vy: -650, age: 0, lowestY: 500, stall: 0, fire: false }];
+  while (g.balls.length) { G.step(g); if (g.balls[0]) assert.strictEqual(g.balls[0].vx, 0, 'ball was kicked mid-air'); }
 }
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log('ok');

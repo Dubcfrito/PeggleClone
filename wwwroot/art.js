@@ -308,59 +308,58 @@ function paintCharacter(c, kind, look, time) {
   c.restore();
 }
 
-// The free-ball bucket. Call with front=false before the balls and true after,
-// so a caught ball drops inside it.
+// The free-ball bucket: one solid cart with a cup in the middle and gold ramps either side.
+// The ramps and rim knobs are drawn exactly where game.js collides with them.
+// Call with front=false before the balls and true after, so a caught ball drops inside.
 function drawBucket(c, x, width, time, front) {
-  const half = width / 2, y = BUCKET_Y;
-  const metal = gradient(c, x - half, 0, x + half, 0, '#0c2f4a', '#3fa6c9', '#d8fbff', '#2b7fa6', '#0a2740');
-  const rim = (from, to) => {
-    for (const [color, line, dy] of [['#08233a', 11, 0], [metal, 8, 0], ['#ffffffb0', 2, -1.5]]) {
-      c.strokeStyle = color;
-      c.lineWidth = line;
-      c.beginPath();
-      c.ellipse(x, y + dy, half, 9, 0, from, to);
-      c.stroke();
-    }
-  };
-  if (!front) {
-    const glow = c.createRadialGradient(x, y, 4, x, y, half);
-    glow.addColorStop(0, '#9ff8ff');
-    glow.addColorStop(0.4, '#14586e');
-    glow.addColorStop(1, '#06141f');
-    oval(c, x, y, half, 9, glow);
-    rim(Math.PI, Math.PI * 2);
+  const half = width / 2, y = BUCKET_Y, base = y + WEDGE, outer = half + WEDGE;
+  const gold = gradient(c, 0, y - 6, 0, base, '#fff8d6', '#f2c453', '#a8701c', '#6a3e08');
+  const stroke = (style, line, draw) => { c.strokeStyle = style; c.lineWidth = line; c.beginPath(); draw(); c.stroke(); };
+  if (!front) { // the cup's mouth, glowing
+    const glow = c.createRadialGradient(x, y + 2, 2, x, y, half);
+    glow.addColorStop(0, '#d8fff4');
+    glow.addColorStop(0.35, '#3ec8b4');
+    glow.addColorStop(1, '#06302c');
+    oval(c, x, y, half, 8, glow);
+    stroke('#2a1204', 6, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
+    stroke(gold, 3.5, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
     return;
   }
-  for (const d of [-1, 1]) { // sloped wedges the ball bounces off
-    const t = [x + d * half, y, x + d * (half + WEDGE), y + WEDGE, x + d * half, y + WEDGE];
-    tri(c, metal, ...t);
-    c.lineCap = 'round';
-    for (const [color, line] of [['#08233a', 12], [metal, 9], ['#ffffffb0', 2]]) {
-      c.strokeStyle = color;
-      c.lineWidth = line;
-      c.beginPath();
-      c.moveTo(t[0], t[1] - (line === 2 ? 3 : 0));
-      c.lineTo(t[2], t[3] - (line === 2 ? 3 : 0));
-      c.stroke();
-    }
-  }
-  path(c, metal, () => {
-    c.moveTo(x - half, y + 1);
-    c.ellipse(x, y, half, 9, 0, Math.PI, 0, true);
-    c.bezierCurveTo(x + half - 2, y + 24, x + half * 0.7, y + 34, x + half * 0.5, y + 34);
-    c.lineTo(x - half * 0.5, y + 34);
-    c.bezierCurveTo(x - half * 0.7, y + 34, x - half + 2, y + 24, x - half, y + 1);
+  c.lineCap = c.lineJoin = 'round';
+  // body: ramps down to the floor, cup lip across the top
+  const body = () => {
+    c.moveTo(x - outer, base + 4);
+    c.lineTo(x - half, y);
+    c.ellipse(x, y, half, 8, 0, Math.PI, 0, true);
+    c.lineTo(x + outer, base + 4);
+    c.closePath();
+  };
+  path(c, gradient(c, 0, y, 0, base, '#2fb8a2', '#137a70', '#08403c'), body);
+  stroke('#2a1204', 3, body);
+  path(c, '#ffffff22', () => { // soft sheen across the front
+    c.moveTo(x - half * 0.9, y + 9);
+    c.ellipse(x, y + 1, half * 0.9, 8, 0, Math.PI, 0, true);
+    c.lineTo(x + half * 0.7, y + 14);
+    c.ellipse(x, y + 6, half * 0.7, 8, 0, 0, Math.PI);
   });
-  const label = Math.min(84, width * 0.8);
-  path(c, '#08233acc', () => c.roundRect(x - label / 2, y + 13, label, 15, 7));
-  c.fillStyle = `hsl(48 100% ${68 + Math.sin(time * 5) * 12}%)`;
-  c.font = `bold ${width < 100 ? 9 : 11}px "Trebuchet MS", system-ui, sans-serif`;
+  for (const d of [-1, 1]) { // ramps: thickness matches the collision radius
+    const ramp = () => { c.moveTo(x + d * half, y); c.lineTo(x + d * outer, base); };
+    stroke('#2a1204', RAMP_R * 2 + 3, ramp);
+    stroke(gold, RAMP_R * 2, ramp); // exactly the collision thickness
+    stroke('#fff6d0aa', 2, () => { c.moveTo(x + d * (half + 2), y - 3); c.lineTo(x + d * (outer + 1), base - 3); });
+  }
+  stroke('#2a1204', 6, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI)); // front lip
+  stroke(gold, 3.5, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
+  c.fillStyle = `hsl(48 100% ${72 + Math.sin(time * 5) * 12}%)`;
+  c.font = `bold ${width < 100 ? 9 : 11}px "Fredoka", "Trebuchet MS", system-ui, sans-serif`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText('FREE BALL', x, y + 21);
-  rim(0, Math.PI);
-  for (const s of [-1, 1]) { // bumpers sit where the rim collision is
-    disc(c, x + s * half, y, RIM_R + 2, '#08233a');
-    disc(c, x + s * half, y, RIM_R, radial(c, x + s * half, y, RIM_R, '#ffffff', '#ffcb45', '#9a5b08'));
+  c.lineWidth = 3;
+  c.strokeStyle = '#06302c';
+  c.strokeText('FREE BALL', x, y + 20);
+  c.fillText('FREE BALL', x, y + 20);
+  for (const s of [-1, 1]) { // rim knobs
+    disc(c, x + s * half, y, RIM_R + 2, '#2a1204');
+    disc(c, x + s * half, y, RIM_R, radial(c, x + s * half - 2, y - 2, RIM_R, '#ffffff', '#ffd76a', '#9a5b08'));
   }
 }

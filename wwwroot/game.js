@@ -1,9 +1,9 @@
 // Pure game logic: no DOM, so test.js can run it under Node.
 const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a radius
-const GRAVITY = 700, LAUNCH_SPEED = 600, BOUNCE = 0.78;
+const GRAVITY = 1050, LAUNCH_SPEED = 760, BOUNCE = 0.7; // reach ~ LAUNCH_SPEED² / GRAVITY, kept close to before
 const LAUNCHER = { x: W / 2, y: 24 };
-const BUCKET_Y = 568, RIM_R = 7, WEDGE = 32; // wedges: sloped bumpers either side of the opening
+const BUCKET_Y = 568, RIM_R = 7, WEDGE = 32, RAMP_R = 5; // wedges: sloped bumpers either side of the opening
 const STEP = 1 / 240;
 
 // One character per level; hitting a green peg uses its power.
@@ -110,19 +110,25 @@ function moveBall(ball, pegs, dt, onPeg) {
   if (ball.x < BALL_R) { ball.x = BALL_R; ball.vx = Math.abs(ball.vx) * BOUNCE; }
   if (ball.x > W - BALL_R) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx) * BOUNCE; }
   if (ball.y < BALL_R && ball.vy < 0) { ball.y = BALL_R; ball.vy = -ball.vy * BOUNCE; }
+  // Pegs near the ball only; a few passes so pushing out of one peg never leaves it inside the next.
+  const near = pegs.filter(p => Math.abs(p.x - ball.x) < 40 && Math.abs(p.y - ball.y) < 40);
   let touched = false;
-  for (const p of pegs) {
-    // Closest point of the peg to the ball: its centre, or a point along a brick.
-    let cx = p.x, cy = p.y, r = PEG_R;
-    if (p.a !== undefined) {
-      const ux = Math.cos(p.a), uy = Math.sin(p.a);
-      const t = Math.max(-BRICK_HALF, Math.min(BRICK_HALF, (ball.x - p.x) * ux + (ball.y - p.y) * uy));
-      cx += t * ux; cy += t * uy; r = BRICK_R;
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (const p of near) {
+      // Closest point of the peg to the ball: its centre, or a point along a brick.
+      let cx = p.x, cy = p.y, r = PEG_R;
+      if (p.a !== undefined) {
+        const ux = Math.cos(p.a), uy = Math.sin(p.a);
+        const t = Math.max(-BRICK_HALF, Math.min(BRICK_HALF, (ball.x - p.x) * ux + (ball.y - p.y) * uy));
+        cx += t * ux; cy += t * uy; r = BRICK_R;
+      }
+      if (collide(ball, cx, cy, r, !ball.fire)) {
+        touched = moved = true;
+        if (onPeg) onPeg(p);
+      }
     }
-    if (collide(ball, cx, cy, r, !ball.fire)) {
-      touched = true;
-      if (onPeg) onPeg(p);
-    }
+    if (!moved || ball.fire) break;
   }
   return touched;
 }
@@ -139,14 +145,30 @@ function collide(ball, cx, cy, r, solid = true) {
   if (vn < 0) {
     ball.vx -= (1 + BOUNCE) * vn * nx;
     ball.vy -= (1 + BOUNCE) * vn * ny;
-    // A dead-centre drop would otherwise bounce on one peg forever.
-    if (Math.abs(ball.vx) < 5) ball.vx += cx < W / 2 ? 12 : -12;
+    // A dead-centre drop onto the top of something would otherwise bounce there forever.
+    if (ny < -0.99 && Math.abs(ball.vx) < 5) ball.vx += cx < W / 2 ? 12 : -12;
   }
   return true;
 }
 
 const bucketWidth = g => (g.wide ? 180 : 84);
-const bucketX = g => W / 2 + Math.sin(g.time * 1.1) * (W / 2 - bucketWidth(g) / 2 - RIM_R - WEDGE);
+// The path is the same at either width, so Big Basket widens it in place instead of making it jump.
+const BUCKET_TRAVEL = W / 2 - 90 - RIM_R - WEDGE, BUCKET_SPEED = 1.1;
+const bucketX = g => W / 2 + Math.sin(g.time * BUCKET_SPEED) * BUCKET_TRAVEL;
+const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * BUCKET_TRAVEL;
+
+// Ball against the moving bucket: solved in the bucket's own frame, so a rim or ramp
+// sweeping into the ball bats it away properly instead of sinking into it.
+function collideBucket(g, ball) {
+  const bx = bucketX(g), half = bucketWidth(g) / 2, vb = bucketVx(g);
+  ball.vx -= vb;
+  for (let pass = 0; pass < 2; pass++)
+    for (const d of [-1, 1]) {
+      collide(ball, bx + d * half, BUCKET_Y, RIM_R);
+      collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + WEDGE), BUCKET_Y + WEDGE, RAMP_R);
+    }
+  ball.vx += vb;
+}
 
 // Ball against a thick line segment (bucket wedges).
 function collideSeg(ball, x1, y1, x2, y2, r) {
@@ -163,19 +185,19 @@ function step(g) {
     const prevY = ball.y;
     moveBall(ball, g.pegs, STEP, p => hitPeg(g, p, ball));
     ball.age += STEP;
-    // Stuck = no new lowest point for a while: clear lit pegs and kick the ball loose.
-    if (ball.y > ball.lowestY + 2) { ball.lowestY = ball.y; ball.stall = 0; } else ball.stall += STEP;
-    if (ball.stall > 1.5) {
+    // Stuck = crawling (not just slowing at the top of a bounce) with no new lowest point.
+    // Clear the lit pegs it rests on; only nudge it if there were none to clear.
+    if (ball.y > ball.lowestY + 2) { ball.lowestY = ball.y; ball.stall = 0; }
+    else if (Math.hypot(ball.vx, ball.vy) < 40) ball.stall += STEP;
+    if (ball.stall > 1) {
+      const before = g.pegs.length;
       g.pegs = g.pegs.filter(p => !p.hit);
-      ball.vx += g.rng() < 0.5 ? 220 : -220;
-      ball.vy = -120;
+      if (g.pegs.length === before) { ball.vx += g.rng() < 0.5 ? 90 : -90; ball.vy = -60; }
       ball.stall = 0;
       ball.lowestY = ball.y;
     }
+    collideBucket(g, ball);
     const bx = bucketX(g), half = bucketWidth(g) / 2;
-    collide(ball, bx - half, BUCKET_Y, RIM_R);
-    collide(ball, bx + half, BUCKET_Y, RIM_R);
-    for (const d of [-1, 1]) collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + WEDGE), BUCKET_Y + WEDGE, 5);
     if (prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
       g.ballsLeft++;
       g.message = 'Free ball!';
@@ -228,7 +250,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, CHARACTERS, makeRng, createGame, shoot, step,
+    W, H, PEG_R, BALL_R, STEP, BUCKET_Y, RIM_R, WEDGE, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText,
   };
 }
