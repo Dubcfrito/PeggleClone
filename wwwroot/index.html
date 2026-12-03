@@ -10,7 +10,7 @@
   body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 8px; color: #fff;
          font: 500 16px "Fredoka", "Trebuchet MS", system-ui, sans-serif;
          background: radial-gradient(ellipse at 50% -10%, #5a2a8a, #24103f 55%, #0b0518);
-         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+         display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; }
   nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
   button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .02em;
            padding: 8px 20px; border-radius: 99px; border: 2px solid #2a1204; text-shadow: 0 2px 0 #4a0f3c;
@@ -20,7 +20,7 @@
   button:hover { filter: brightness(1.12); }
   button:active { transform: translateY(3px); box-shadow: inset 0 0 0 2px #f2c453, 0 1px 0 #2a1204, 0 3px 8px #0008; }
   button:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
-  canvas { width: min(100%, 1100px, calc((100dvh - 76px) * 1000 / 736)); aspect-ratio: 1000 / 736;
+  canvas { width: min(100%, 1100px, calc((100dvh - 26px - var(--nav, 50px)) * 1000 / 766)); aspect-ratio: 1000 / 766;
            border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0008, 0 20px 60px #000c; }
   dialog { color: #fff; text-align: center; border: 3px solid #2a1204; border-radius: 26px; padding: 18px 22px;
            background: linear-gradient(#ffffff26, #ffffff00 40%), linear-gradient(160deg, #8a2470, #3a0a30);
@@ -41,7 +41,7 @@
 </style>
 </head>
 <body>
-<canvas id="c" width="1000" height="736" tabindex="0"
+<canvas id="c" width="1000" height="766" tabindex="0"
   aria-label="Game board. Left and right arrows aim, space shoots."></canvas>
 <nav>
   <button id="daily">Daily challenge</button>
@@ -87,7 +87,8 @@
 const $ = id => document.getElementById(id);
 const canvas = $('c');
 let ctx = canvas.getContext('2d'); // swapped briefly while painting the cached frame
-const VW = 1000, VH = 736, FX = 100, FY = 108; // canvas size and play-field offset
+// The cabinet is laid out in a 1000x736 space drawn TOP px down, under a strip for the level title.
+const VW = 1000, VH = 736, TOP = 30, CH = VH + TOP, FX = 100, FY = 108;
 const MAX_ANGLE = 1.45;
 const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets the same day
 const scenery = Object.assign(document.createElement('canvas'), { width: W, height: H });
@@ -221,7 +222,7 @@ const clamp = a => Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a));
 function aim(e) {
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) * VW / r.width - FX - LAUNCHER.x;
-  const y = (e.clientY - r.top) * VH / r.height - FY - LAUNCHER.y;
+  const y = (e.clientY - r.top) * CH / r.height - TOP - FY - LAUNCHER.y;
   angle = clamp(Math.atan2(x, Math.max(y, 1)));
 }
 canvas.onpointermove = aim;
@@ -332,16 +333,16 @@ function gem(x, y, r, hue) {
 }
 
 // Everything that never changes is painted once into frameArt.
-const frameArt = Object.assign(document.createElement('canvas'), { width: VW, height: VH });
+const frameArt = Object.assign(document.createElement('canvas'), { width: VW, height: CH });
 function paintFrame() {
   const main = ctx;
   ctx = frameArt.getContext('2d');
   // lacquered wood
-  box(0, 0, VW, VH, 22, gradient(ctx, 0, 0, VW * 0.4, VH, '#8a2470', '#521043', '#74195e', '#3a0a30'));
+  box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.4, CH, '#8a2470', '#521043', '#74195e', '#3a0a30'));
   ctx.save();
   ctx.clip();
-  for (let i = 0; i < 160; i++) {
-    const y = Math.random() * VH, amp = 2 + Math.random() * 6, f = 0.004 + Math.random() * 0.01, ph = Math.random() * 7;
+  for (let i = 0; i < 170; i++) {
+    const y = Math.random() * CH, amp = 2 + Math.random() * 6, f = 0.004 + Math.random() * 0.01, ph = Math.random() * 7;
     ctx.strokeStyle = i % 3 ? '#00000018' : '#ffb0e00c';
     ctx.lineWidth = 0.6 + Math.random() * 2;
     ctx.beginPath();
@@ -349,8 +350,10 @@ function paintFrame() {
     ctx.stroke();
   }
   ctx.restore();
-  gloss(0, 0, VW, VH * 0.6, 22);
-  goldRim(5, 5, VW - 10, VH - 10, 18, 4);
+  gloss(0, 0, VW, CH * 0.6, 22);
+  goldRim(5, 5, VW - 10, CH - 10, 18, 4);
+  ctx.save();
+  ctx.translate(0, TOP);
 
   for (const x of [8, VW - 92]) { // recessed side panels
     box(x, 96, 84, VH - 130, 30, gradient(ctx, 0, 96, 0, VH, '#1a0418cc', '#2e0a28cc'));
@@ -381,7 +384,8 @@ function paintFrame() {
   badge(46, 156, 28);
   badge(VW - 46, 156, 28);
 
-  const img = ctx.getImageData(0, 0, VW, VH), d = img.data; // fine grain so fills don't look flat
+  ctx.restore();
+  const img = ctx.getImageData(0, 0, VW, CH), d = img.data; // fine grain so fills don't look flat
   for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   ctx.putImageData(img, 0, 0);
   ctx = main;
@@ -404,16 +408,21 @@ const fieldShade = Object.assign(document.createElement('canvas'), { width: W, h
 
 const goldText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#fffbe0', '#ffe14d', '#ff9f1a');
 
-function drawFrame() {
-  ctx.clearRect(0, 0, VW, VH);
+// Title strip above the cabinet's header (unshifted coordinates).
+function drawStrip() {
+  ctx.clearRect(0, 0, VW, CH);
   ctx.drawImage(frameArt, 0, 0);
+  const who = CHARACTERS[g.power];
+  text(title(), 200, 21, 16, '#ffe9f6');
+  text(`${who.name} · ${who.power}`, 800, 21, 16, '#ffe9f6');
+}
+
+function drawFrame() {
   for (const [x, label, value] of [[110, 'SCORE', g.score], [710, `BEST · ${db.current}`.toUpperCase(), best]]) {
     text(label, x + 24, 44, 13, '#9fd0ff', 'left');
     text(value.toLocaleString(), x + 158, 63, 24, goldText(63, 24), 'right');
   }
-  text(title(), 200, 14, 13, '#ffe9f6');
   const who = CHARACTERS[g.power];
-  text(`${who.name} · ${who.power}`, 800, 14, 13, '#ffe9f6');
 
   // left: balls remaining
   text('BALLS', 46, 112, 14, '#ffe9a0');
@@ -491,28 +500,23 @@ function drawField() {
   ctx.clip();
   ctx.drawImage(scenery, 0, 0);
 
-  if (g.state === 'aim') { // guide: stops at the first bounce unless Wise Eye is active
-    const [vx, vy] = launchVelocity(angle);
-    const ghost = newBall(LAUNCHER.x, LAUNCHER.y, vx, vy);
-    let bounces = g.guide ? 3 : 1, cooling = 0;
-    for (let i = 0; i < (g.guide ? 720 : 240) && ghost.y < H && bounces; i++) {
-      if (moveBall(ghost, g.fire ? [] : g.pegs, STEP) && !cooling) {
-        bounces--;
-        cooling = 12;
-        if (g.guide) { // Wise Eye: ring every bounce
-          ctx.strokeStyle = '#fff6b0';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(ghost.x, ghost.y, BALL_R + 4, 0, 7);
-          ctx.stroke();
-        }
-      }
-      if (cooling) cooling--;
-      if (i % 10 === 0) {
-        const fade = 1 - i / (g.guide ? 720 : 240);
-        disc(ctx, ghost.x, ghost.y, g.guide ? 6 : 4.5, `rgba(255,240,180,${0.25 * fade})`);
-        disc(ctx, ghost.x, ghost.y, 2.4, `rgba(255,255,255,${0.95 * fade})`);
-      }
+  if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
+    const wise = g.guide > 0, { pts, bounces } = predictPath(g, angle, wise ? 3 : 1);
+    let along = 0, next = 0;
+    for (let i = 1; i < pts.length; i++) { // dots evenly spaced by distance, so the path never cuts a corner
+      along += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (along < next) continue;
+      next = along + (wise ? 11 : 14);
+      const fade = 1 - 0.7 * i / pts.length;
+      disc(ctx, pts[i][0], pts[i][1], wise ? 5 : 4.5, wise ? `rgba(255,214,90,${0.3 * fade})` : `rgba(255,240,180,${0.25 * fade})`);
+      disc(ctx, pts[i][0], pts[i][1], 2.4, `rgba(255,255,255,${0.95 * fade})`);
+    }
+    for (const i of bounces) { // ring exactly where the ball touches
+      ctx.strokeStyle = wise ? '#ffd65a' : '#fff6d0aa';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pts[i][0], pts[i][1], BALL_R + 1, 0, 7);
+      ctx.stroke();
     }
   }
 
@@ -574,18 +578,22 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (!g) { // waiting for the server
-    ctx.clearRect(0, 0, VW, VH);
+    ctx.clearRect(0, 0, VW, CH);
     ctx.drawImage(frameArt, 0, 0);
-    text(loadMsg, VW / 2, VH / 2, 30);
+    text(loadMsg, VW / 2, CH / 2, 30);
     return requestAnimationFrame(frame);
   }
   pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
   for (; pending >= STEP; pending -= STEP) step(g);
   handleEvents();
   animate(dt);
+  drawStrip();
+  ctx.save();
+  ctx.translate(0, TOP);
   drawFrame();
   drawField();
   drawLauncher();
+  ctx.restore();
   announce();
   if (!ended && (g.state === 'won' || g.state === 'lost')) finish();
   requestAnimationFrame(frame);
@@ -665,6 +673,8 @@ $('share').onclick = share;
 onpopstate = load;
 muteLabel();
 who();
+// The board is sized to the window minus the button row, which can wrap onto two lines.
+new ResizeObserver(([e]) => document.body.style.setProperty('--nav', e.target.offsetHeight + 'px')).observe(document.querySelector('nav'));
 paintFrame();
 load();
 requestAnimationFrame(frame);

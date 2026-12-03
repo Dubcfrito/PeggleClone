@@ -221,145 +221,256 @@ function paintCharacter(c, kind, look, time) {
   c.save();
   c.translate(110, 110);
   c.scale(2, 2);
-  const eye = (ex, ey, size) => {
-    disc(c, ex, ey, size, '#fff');
-    disc(c, ex + look * size * 0.35, ey + size * 0.2, size * 0.55, '#1b1630');
-    disc(c, ex + look * size * 0.35 + size * 0.2, ey, size * 0.18, '#fff');
-  };
-  const smile = (sy, w) => {
-    c.strokeStyle = '#1b1630';
-    c.lineWidth = 2.5;
-    c.beginPath();
-    c.arc(0, sy - w * 0.5, w, 0.6, Math.PI - 0.6);
-    c.stroke();
-  };
-  const cheeks = cy => { disc(c, -19, cy, 5, '#ff6f9170'); disc(c, 19, cy, 5, '#ff6f9170'); };
-
-  if (kind === 'multi') { // frog
-    oval(c, 0, 8, 34, 26, '#5fcf4a');
-    oval(c, 0, 18, 24, 14, '#d9f59a');
-    disc(c, -17, -17, 13, '#5fcf4a');
-    disc(c, 17, -17, 13, '#5fcf4a');
-    eye(-17, -18, 9);
-    eye(17, -18, 9);
-    smile(14, 15);
-    cheeks(6);
-  } else if (kind === 'guide') { // owl
-    tri(c, '#8a5a38', -30, -34, -8, -22, -28, -8);
-    tri(c, '#8a5a38', 30, -34, 8, -22, 28, -8);
-    oval(c, 0, 2, 31, 32, '#a8734a');
-    oval(c, 0, 17, 20, 17, '#f1dcb4');
-    eye(-12, -8, 12);
-    eye(12, -8, 12);
-    c.strokeStyle = '#ffd23f';
-    c.lineWidth = 2.5;
-    for (const ex of [-12, 12]) { c.beginPath(); c.arc(ex, -8, 13.5, 0, 7); c.stroke(); }
-    tri(c, '#ffa726', -6, 3, 6, 3, 0, 14);
-  } else if (kind === 'fire') { // fox
-    tri(c, '#e8601c', -34, -36, -8, -22, -30, -2);
-    tri(c, '#e8601c', 34, -36, 8, -22, 30, -2);
-    tri(c, '#4a2310', -29, -30, -15, -21, -27, -11);
-    tri(c, '#4a2310', 29, -30, 15, -21, 27, -11);
-    oval(c, 0, 0, 33, 27, '#f57c24');
-    tri(c, '#fff5e6', -33, 3, 0, 32, -2, 6);
-    tri(c, '#fff5e6', 33, 3, 0, 32, 2, 6);
-    eye(-13, -4, 7.5);
-    eye(13, -4, 7.5);
-    disc(c, 0, 17, 5, '#1b1630');
-  } else if (kind === 'blast') { // bee
-    oval(c, -24, -18, 18, 11, '#e6f7ffcc', -0.6);
-    oval(c, 24, -18, 18, 11, '#e6f7ffcc', 0.6);
-    c.strokeStyle = '#2b2118';
-    c.lineWidth = 3;
-    for (const s of [-1, 1]) {
-      c.beginPath(); c.moveTo(s * 8, -24); c.quadraticCurveTo(s * 12, -40, s * 21, -36); c.stroke();
-      disc(c, s * 21, -36, 4, '#2b2118');
+  c.lineCap = c.lineJoin = 'round';
+  const lin = (y0, y1, ...st) => gradient(c, 0, y0, 0, y1, ...st);
+  const rad = (x, y, r, ...st) => radial(c, x, y, r, ...st);
+  const line = (color, w, draw) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); draw(); c.stroke(); };
+  const ink = '#1b1630';
+  // Glossy eye: shaded white, coloured iris, pupil, two catch-lights; lid covers the top fraction.
+  const eye = (ex, ey, s, iris, irisLight, lid = 0, lidColor) => {
+    disc(c, ex, ey, s + 0.9, ink);
+    disc(c, ex, ey, s, rad(ex, ey, s, '#ffffff', '#f4f2ff', '#c8c6e0'));
+    const px = ex + look * s * 0.32, py = ey + s * 0.1;
+    disc(c, px, py, s * 0.64, rad(px, py, s * 0.64, irisLight, iris, '#120a14'));
+    disc(c, px, py, s * 0.3, '#0c0610');
+    disc(c, px - s * 0.22, py - s * 0.26, s * 0.2, '#fff');
+    disc(c, px + s * 0.24, py + s * 0.22, s * 0.09, '#ffffffcc');
+    if (lid) {
+      c.save();
+      c.beginPath(); c.arc(ex, ey, s, 0, 7); c.clip();
+      path(c, lidColor, () => c.ellipse(ex, ey - s, s * 1.2, s * lid * 2, 0, 0, 7));
+      c.restore();
+      line(ink, 1.2, () => c.ellipse(ex, ey - s, s * 1.2, s * lid * 2, 0, 0.35, Math.PI - 0.35));
     }
-    disc(c, 0, 4, 29, '#ffcf26');
-    path(c, '#2b2118', () => c.arc(0, 4, 29, 0.55, Math.PI - 0.55));
-    eye(-11, -4, 9);
-    eye(11, -4, 9);
-    smile(12, 9);
-    cheeks(7);
-  } else if (kind === 'ghost') { // wisp
-    path(c, '#eafffb', () => {
-      c.arc(0, -4, 27, Math.PI, 0);
-      c.lineTo(27, 28);
-      for (let i = 0; i < 3; i++) c.quadraticCurveTo(18 - i * 18, 14 + Math.sin(time * 4 + i) * 4, 9 - i * 18, 28);
+  };
+  const blush = (x, y, r = 5) => { disc(c, -x, y, r, rad(-x, y, r, '#ff8fb0aa', '#ff8fb000')); disc(c, x, y, r, rad(x, y, r, '#ff8fb0aa', '#ff8fb000')); };
+  const smile = (y, w, open) => {
+    if (open) {
+      path(c, '#5a1426', () => { c.moveTo(-w, y); c.quadraticCurveTo(0, y + w * 1.3, w, y); c.quadraticCurveTo(0, y + w * 0.35, -w, y); });
+      path(c, '#ff7a90', () => c.ellipse(0, y + w * 0.62, w * 0.45, w * 0.22, 0, 0, 7));
+    }
+    line(ink, 1.8, () => { c.moveTo(-w, y); c.quadraticCurveTo(0, y + w * (open ? 1.3 : 0.9), w, y); });
+  };
+  const head = look * 0.12; // the head turns a little toward the aim
+
+  if (kind === 'guide') { // Professor Plume: owl scholar with spectacles and a mortarboard
+    for (const s of [-1, 1]) { // wings
+      path(c, lin(0, 48, '#8a5a36', '#5a361e'), () => c.ellipse(s * 28, 24, 11, 22, s * -0.35, 0, 7));
+      for (let i = 0; i < 3; i++) line('#3e2414', 1, () => c.ellipse(s * 28, 30 + i * 5, 7, 4, s * -0.35, 0.3, Math.PI - 0.3));
+    }
+    path(c, rad(0, 18, 34, '#d6a676', '#a8734a', '#6a4426'), () => c.ellipse(0, 18, 30, 31, 0, 0, 7)); // body
+    path(c, lin(12, 46, '#fff4dc', '#e8cc98'), () => c.ellipse(0, 28, 19, 18, 0, 0, 7)); // chest
+    for (let r = 0; r < 3; r++) for (let i = -2; i <= 2; i++) if (Math.abs(i) + r < 4)
+      line('#c9a06a', 1, () => c.arc(i * 6 + (r % 2) * 3, 18 + r * 7, 3, 0.2, Math.PI - 0.2));
+    for (const s of [-1, 1]) path(c, '#e0902a', () => { c.moveTo(s * 5, 47); c.lineTo(s * 9, 52); c.lineTo(s * 1, 52); }); // feet
+    c.rotate(head);
+    for (const s of [-1, 1]) path(c, lin(-40, -10, '#9a6840', '#6a4426'), () => { // ear tufts
+      c.moveTo(s * 14, -22); c.quadraticCurveTo(s * 30, -30, s * 34, -42); c.quadraticCurveTo(s * 32, -20, s * 26, -10);
     });
-    eye(-10, -7, 8);
-    eye(10, -7, 8);
-    oval(c, 0, 10, 5, 6, '#1b1630');
-    cheeks(3);
-  } else { // otter
-    disc(c, -25, -18, 9, '#7b5236');
-    disc(c, 25, -18, 9, '#7b5236');
-    oval(c, 0, 1, 33, 29, '#92633f');
-    oval(c, 0, 13, 23, 16, '#f0d9b5');
-    eye(-13, -7, 7.5);
-    eye(13, -7, 7.5);
-    oval(c, 0, 5, 7, 5, '#1b1630');
-    smile(20, 9);
-    c.strokeStyle = '#6b4a32';
-    c.lineWidth = 1.2;
-    for (const s of [-1, 1])
-      for (const d of [-5, 2]) { c.beginPath(); c.moveTo(s * 9, 13); c.lineTo(s * 34, 13 + d); c.stroke(); }
+    path(c, rad(0, -6, 32, '#d6a676', '#a8734a', '#6a4426'), () => c.ellipse(0, -6, 30, 25, 0, 0, 7)); // head
+    for (const s of [-1, 1]) disc(c, s * 12, -7, 14, rad(s * 12, -7, 14, '#fffaf0', '#f3dfb8', '#d9b886')); // face discs
+    eye(-12, -7, 9.5, '#e08a10', '#ffe27a');
+    eye(12, -7, 9.5, '#e08a10', '#ffe27a');
+    for (const s of [-1, 1]) { // brass spectacles
+      line('#5a3406', 3.2, () => c.arc(s * 12, -7, 11.5, 0, 7));
+      line('#f2c453', 2, () => c.arc(s * 12, -7, 11.5, 0, 7));
+      line('#fff6d0', 0.8, () => c.arc(s * 12, -7, 11.5, 3.6, 4.6));
+    }
+    line('#f2c453', 2, () => { c.moveTo(-1, -9); c.quadraticCurveTo(0, -12, 1, -9); });
+    path(c, lin(2, 14, '#ffd27a', '#e07a10'), () => { c.moveTo(-5, 3); c.lineTo(5, 3); c.lineTo(0, 13); }); // beak
+    // mortarboard
+    path(c, lin(-38, -28, '#3a3a6a', '#1c1c3a'), () => c.ellipse(0, -29, 16, 6, 0, 0, 7));
+    path(c, '#2a2a52', () => { c.moveTo(-26, -37); c.lineTo(0, -46); c.lineTo(26, -37); c.lineTo(0, -29); c.closePath(); });
+    line('#4a4a86', 1, () => { c.moveTo(-26, -37); c.lineTo(0, -46); c.lineTo(26, -37); });
+    disc(c, 0, -38, 2.2, '#f2c453');
+    const sway = Math.sin(time * 2) * 3;
+    line('#f2c453', 1.5, () => { c.moveTo(0, -38); c.quadraticCurveTo(14, -38, 18 + sway * 0.3, -26); });
+    path(c, '#f2c453', () => c.ellipse(18 + sway * 0.3, -22, 2.4, 5, sway * 0.05, 0, 7));
+  } else if (kind === 'multi') { // Bramble: frog in a bramble crown
+    for (const s of [-1, 1]) { // hands
+      path(c, '#3f9a32', () => c.ellipse(s * 25, 44, 9, 5, 0, 0, 7));
+      for (const d of [-5, 0, 5]) disc(c, s * 25 + d, 47, 2.4, '#5fcf4a');
+    }
+    path(c, rad(0, 16, 40, '#a8f070', '#4cb53a', '#1f6e24'), () => c.ellipse(0, 18, 38, 28, 0, 0, 7)); // body
+    path(c, lin(14, 46, '#f6ffd2', '#c2e488'), () => c.ellipse(0, 28, 25, 16, 0, 0, 7)); // belly
+    for (const [x, y, r] of [[-28, 14, 3], [-22, 26, 2], [27, 18, 3.5], [20, 6, 2]]) disc(c, x, y, r, '#2f8a2a88');
+    c.rotate(head);
+    for (const s of [-1, 1]) disc(c, s * 16, -10, 15, rad(s * 16, -10, 15, '#b8f585', '#4cb53a', '#2a7a26')); // eye domes
+    eye(-16, -11, 10, '#a07a10', '#ffe066', 0.3, '#4cb53a');
+    eye(16, -11, 10, '#a07a10', '#ffe066', 0.3, '#4cb53a');
+    smile(10, 17, true);
+    blush(26, 8, 6);
+    // crown of leaves and blackberries
+    for (const [x, y, a] of [[-18, -27, -0.9], [-7, -31, -0.3], [7, -31, 0.3], [18, -27, 0.9]])
+      path(c, lin(y - 6, y + 6, '#7ad65a', '#2f7a2a'), () => c.ellipse(x, y, 4.5, 8, a, 0, 7));
+    for (const [x, y] of [[-12, -30], [0, -34], [12, -30]])
+      for (const [dx, dy] of [[0, 0], [-2.4, 2], [2.4, 2], [0, 4], [-1.2, -2], [1.2, -2]])
+        disc(c, x + dx, y + dy, 2, rad(x + dx, y + dy, 2, '#c890ff', '#5a1a8a', '#2a0a46'));
+  } else if (kind === 'fire') { // Ember: fox with a living flame
+    const flick = Math.sin(time * 9) * 2, flick2 = Math.cos(time * 7) * 1.5;
+    path(c, lin(0, 50, '#ff9a3a', '#c24a10'), () => { // tail curling up on the right
+      c.moveTo(14, 46); c.bezierCurveTo(50, 50, 52, 10, 40, -6); c.bezierCurveTo(44, 14, 34, 34, 10, 36); c.closePath();
+    });
+    path(c, lin(-14, 4, '#fff36a', '#ff8a1a', '#e0300a'), () => { // flame tip
+      c.moveTo(40, -6); c.bezierCurveTo(46 + flick, -14, 40, -22 + flick2, 42 + flick, -30); c.bezierCurveTo(34, -20, 32, -10, 38, 2); c.closePath();
+    });
+    path(c, lin(26, 52, '#ff9a3a', '#c24a10'), () => c.ellipse(0, 38, 24, 16, 0, 0, 7)); // shoulders
+    path(c, lin(26, 52, '#ffffff', '#f0dcc8'), () => c.ellipse(0, 41, 12, 12, 0, 0, 7)); // chest
+    path(c, lin(22, 34, '#ff4a5a', '#b0182a'), () => c.roundRect(-20, 24, 40, 8, 4)); // scarf
+    path(c, '#d0203a', () => { c.moveTo(10, 30); c.lineTo(20, 46); c.lineTo(13, 46); c.lineTo(6, 31); });
+    c.rotate(head);
+    for (const s of [-1, 1]) { // ears
+      path(c, lin(-46, -14, '#ff9a3a', '#d65a14'), () => { c.moveTo(s * 10, -22); c.lineTo(s * 30, -44); c.lineTo(s * 30, -12); });
+      path(c, '#5a2410', () => { c.moveTo(s * 15, -21); c.lineTo(s * 27, -36); c.lineTo(s * 27, -17); });
+    }
+    path(c, rad(0, -2, 34, '#ffb04a', '#f57c24', '#b8480e'), () => { // head with cheek tufts
+      c.moveTo(-30, -4); c.quadraticCurveTo(-28, -28, 0, -28); c.quadraticCurveTo(28, -28, 30, -4);
+      c.lineTo(36, 8); c.lineTo(24, 10); c.quadraticCurveTo(12, 24, 0, 24); c.quadraticCurveTo(-12, 24, -24, 10); c.lineTo(-36, 8); c.closePath();
+    });
+    path(c, lin(0, 24, '#ffffff', '#f2e2d2'), () => { // white muzzle
+      c.moveTo(-26, 6); c.quadraticCurveTo(-10, 0, 0, 6); c.quadraticCurveTo(10, 0, 26, 6); c.quadraticCurveTo(12, 24, 0, 24); c.quadraticCurveTo(-12, 24, -26, 6);
+    });
+    eye(-12, -7, 7.5, '#2f9a3a', '#9cf08a', 0.15, '#f57c24');
+    eye(12, -7, 7.5, '#2f9a3a', '#9cf08a', 0.15, '#f57c24');
+    path(c, rad(0, 9, 4, '#5a4a6a', '#14101c'), () => c.ellipse(0, 9, 4.5, 3.2, 0, 0, 7));
+    line(ink, 1.5, () => { c.moveTo(0, 12); c.lineTo(0, 15); c.moveTo(-5, 16); c.quadraticCurveTo(0, 19, 5, 16); });
+    path(c, lin(-46, -24, '#fff36a', '#ff8a1a', '#e0300a'), () => { // flame tuft on the head
+      c.moveTo(-8, -26); c.bezierCurveTo(-10, -36, -2 + flick2, -38, -4 + flick, -48);
+      c.bezierCurveTo(4, -42, 10, -36 + flick2, 8, -26); c.closePath();
+    });
+    path(c, '#fff8b0', () => c.ellipse(0 + flick * 0.3, -31, 2.5, 5, 0, 0, 7));
+  } else if (kind === 'blast') { // Buzzby: bumblebee with goggles and pollen puffs
+    const flap = 0.65 + 0.35 * Math.abs(Math.sin(time * 18));
+    for (const s of [-1, 1]) for (const [dx, dy, rx, ry, a] of [[30, -14, 18, 10, -0.6], [30, 4, 12, 7, 0.2]]) {
+      path(c, '#eaf8ffb0', () => c.ellipse(s * dx, dy, rx, ry * flap, s * a, 0, 7));
+      line('#9fc8e8', 0.9, () => c.ellipse(s * dx, dy, rx, ry * flap, s * a, 0, 7));
+      line('#9fc8e880', 0.7, () => { c.moveTo(s * (dx - rx * 0.8), dy); c.lineTo(s * (dx + rx * 0.7), dy); });
+    }
+    c.rotate(head);
+    for (const s of [-1, 1]) { // antennae with pollen puffs
+      line('#2b2118', 2.4, () => { c.moveTo(s * 8, -24); c.quadraticCurveTo(s * 10, -42, s * 22, -42); });
+      for (let i = 0; i < 6; i++) disc(c, s * 22 + Math.cos(i) * 3, -43 + Math.sin(i * 1.7) * 3, 2.6, '#ffe14d');
+      disc(c, s * 22, -43, 3, rad(s * 22, -43, 3, '#fff8c0', '#ffc81a'));
+    }
+    c.save(); // fuzzy body with stripes
+    c.beginPath(); c.arc(0, 6, 31, 0, 7); c.clip();
+    c.fillStyle = rad(0, 4, 34, '#ffe97a', '#ffc21a', '#c27a06'); c.fillRect(-40, -30, 80, 80);
+    for (const y of [22, 36]) path(c, lin(y - 5, y + 5, '#3a2e22', '#1a120c'), () => c.ellipse(0, y, 40, 6, 0, 0, 7));
+    c.restore();
+    for (let i = 0; i < 26; i++) { const a = i / 26 * 2 * Math.PI; disc(c, Math.cos(a) * 30, 6 + Math.sin(a) * 30, 2.4, i % 2 ? '#ffd23a' : '#f0b418'); } // fuzzy edge
+    path(c, lin(-24, -16, '#6a4a2a', '#3a2614'), () => c.roundRect(-30, -22, 60, 6, 3)); // goggle strap
+    for (const s of [-1, 1]) {
+      disc(c, s * 11, -19, 7.5, lin(-27, -11, '#fff0a8', '#c98a24'));
+      disc(c, s * 11, -19, 5.5, rad(s * 11, -19, 5.5, '#e8ffff', '#7ad0ff', '#2a6aa8'));
+      oval(c, s * 11 - 1.5, -21, 2, 1.2, '#ffffffcc', -0.5);
+    }
+    eye(-11, 0, 8, '#6b3a1a', '#d8a060');
+    eye(11, 0, 8, '#6b3a1a', '#d8a060');
+    blush(20, 9, 5);
+    smile(11, 7, true);
+  } else if (kind === 'ghost') { // Wisp: a friendly lantern spirit
+    path(c, lin(-30, 50, '#ffffff', '#dcfff6', '#8fe0d0'), () => { // teardrop body curling into a tail
+      c.moveTo(-27, 0); c.arc(0, -2, 27, Math.PI, 0);
+      c.bezierCurveTo(27, 22, 22, 34, 10, 42);
+      c.bezierCurveTo(20 + Math.sin(time * 3) * 3, 50, 34, 46, 36, 38);
+      c.bezierCurveTo(32, 54, 8, 56, -2, 46);
+      c.bezierCurveTo(-20, 38, -27, 20, -27, 0);
+    });
+    disc(c, 0, 8, 18, rad(0, 8, 18, '#ffffffcc', '#ffffff00'));
+    for (const s of [-1, 1]) path(c, '#e8fff9', () => c.ellipse(s * 27, 14, 5, 8, s * 0.5, 0, 7)); // little arms
+    c.rotate(head);
+    eye(-10, -6, 8.5, '#1a9a86', '#8ff0dc');
+    eye(10, -6, 8.5, '#1a9a86', '#8ff0dc');
+    blush(18, 5, 5);
+    path(c, '#3a2a4a', () => c.ellipse(0, 8, 3.5, 4, 0, 0, 7));
+    for (let i = 0; i < 4; i++) { // sparkles circling
+      const a = time * 1.5 + i * Math.PI / 2, x = Math.cos(a) * 42, y = Math.sin(a) * 18 - 6, k = 2.5 + Math.sin(time * 4 + i);
+      path(c, '#fffbd0', () => { c.moveTo(x, y - k * 2); c.lineTo(x + k * 0.5, y); c.lineTo(x, y + k * 2); c.lineTo(x - k * 0.5, y); c.closePath(); c.moveTo(x - k * 2, y); c.lineTo(x, y + k * 0.5); c.lineTo(x + k * 2, y); c.lineTo(x, y - k * 0.5); c.closePath(); });
+    }
+  } else { // Puddle: otter in a yellow raincoat holding a shell
+    path(c, lin(24, 54, '#ffe14d', '#e0a010'), () => c.ellipse(0, 40, 30, 16, 0, 0, 7)); // raincoat
+    line('#b07a08', 1.2, () => { c.moveTo(0, 28); c.lineTo(0, 54); });
+    for (const y of [36, 46]) disc(c, 5, y, 1.8, '#b07a08');
+    path(c, lin(28, 42, '#ffd0e0', '#e888aa'), () => { // shell held at the chest
+      c.moveTo(-10, 40); c.quadraticCurveTo(-10, 28, 0, 28); c.quadraticCurveTo(10, 28, 10, 40); c.closePath();
+    });
+    for (const d of [-6, -2, 2, 6]) line('#c8608a', 0.8, () => { c.moveTo(0, 40); c.lineTo(d, 30); });
+    for (const s of [-1, 1]) path(c, '#7a5032', () => c.ellipse(s * 9, 39, 5, 4, 0, 0, 7)); // paws
+    c.rotate(head);
+    for (const s of [-1, 1]) disc(c, s * 24, -12, 6, rad(s * 24, -12, 6, '#a87850', '#6a4428'));
+    path(c, rad(0, 0, 32, '#b8885c', '#8a5c38', '#5a3a20'), () => c.ellipse(0, 2, 29, 25, 0, 0, 7)); // head
+    path(c, lin(0, 24, '#fff6e6', '#ead2b0'), () => { c.ellipse(-7, 12, 11, 9, 0, 0, 7); c.ellipse(7, 12, 11, 9, 0, 0, 7); }); // muzzle
+    eye(-12, -5, 7.5, '#5a3418', '#c08a50');
+    eye(12, -5, 7.5, '#5a3418', '#c08a50');
+    path(c, rad(0, 6, 5, '#6a5a7a', '#1a1420'), () => { c.moveTo(-5, 4); c.quadraticCurveTo(0, 2, 5, 4); c.quadraticCurveTo(0, 11, -5, 4); });
+    smile(14, 5);
+    for (const s of [-1, 1]) for (const d of [-3, 2]) line('#5a3a20aa', 0.8, () => { c.moveTo(s * 12, 12 + d * 0.4); c.lineTo(s * 30, 10 + d * 1.5); });
+    blush(19, 8, 4.5);
+    // sou'wester rain hat
+    path(c, lin(-30, -14, '#fff07a', '#e8a810'), () => c.ellipse(0, -18, 34, 8, 0, 0, 7));
+    path(c, lin(-42, -18, '#ffe14d', '#d89a08'), () => { c.moveTo(-20, -18); c.quadraticCurveTo(-20, -40, 0, -40); c.quadraticCurveTo(20, -40, 20, -18); c.closePath(); });
+    line('#fff8c0aa', 1.4, () => c.arc(0, -22, 15, 3.6, 4.6));
+    const drip = (time * 0.8) % 1; // a raindrop running off the brim
+    path(c, `rgba(150,210,255,${1 - drip})`, () => c.ellipse(30, -14 + drip * 14, 2, 3, 0, 0, 7));
   }
   c.restore();
 }
 
-// The free-ball bucket: one solid cart with a cup in the middle and gold ramps either side.
-// The ramps and rim knobs are drawn exactly where game.js collides with them.
+// The free-ball bucket: a cup with a black mouth and long, low gold ramps down to the floor.
+// Rim knobs and ramp bars are drawn exactly where game.js collides with them.
 // Call with front=false before the balls and true after, so a caught ball drops inside.
 function drawBucket(c, x, width, time, front) {
-  const half = width / 2, y = BUCKET_Y, base = y + WEDGE, outer = half + WEDGE;
-  const gold = gradient(c, 0, y - 6, 0, base, '#fff8d6', '#f2c453', '#a8701c', '#6a3e08');
+  const half = width / 2, y = BUCKET_Y, base = y + RAMP_H, outer = half + RAMP_W;
   const stroke = (style, line, draw) => { c.strokeStyle = style; c.lineWidth = line; c.beginPath(); draw(); c.stroke(); };
-  if (!front) { // the cup's mouth, glowing
-    const glow = c.createRadialGradient(x, y + 2, 2, x, y, half);
-    glow.addColorStop(0, '#d8fff4');
-    glow.addColorStop(0.35, '#3ec8b4');
-    glow.addColorStop(1, '#06302c');
-    oval(c, x, y, half, 8, glow);
-    stroke('#2a1204', 6, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
-    stroke(gold, 3.5, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
+  const gold = (y0, y1) => gradient(c, 0, y0, 0, y1, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e');
+  c.lineCap = c.lineJoin = 'round';
+  if (!front) {
+    oval(c, x, base + 3, outer + 6, 6, '#0006'); // shadow on the floor
+    path(c, '#000', () => c.ellipse(x, y, half, 8, 0, 0, 7)); // the mouth: black inside
+    path(c, gradient(c, 0, y - 8, 0, y + 2, '#2a2a30', '#000000'), () => { // far inner wall catches a little light
+      c.ellipse(x, y, half - 1, 7, 0, Math.PI, 0);
+      c.ellipse(x, y + 3, half - 4, 5, 0, 0, Math.PI, true);
+    });
+    stroke('#2a1204', 7, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0)); // back half of the rim
+    stroke(gold(y - 10, y + 4), 4.5, () => c.ellipse(x, y, half, 8, 0, Math.PI, 0));
     return;
   }
-  c.lineCap = c.lineJoin = 'round';
-  // body: ramps down to the floor, cup lip across the top
-  const body = () => {
-    c.moveTo(x - outer, base + 4);
-    c.lineTo(x - half, y);
-    c.ellipse(x, y, half, 8, 0, Math.PI, 0, true);
-    c.lineTo(x + outer, base + 4);
-    c.closePath();
-  };
-  path(c, gradient(c, 0, y, 0, base, '#2fb8a2', '#137a70', '#08403c'), body);
-  stroke('#2a1204', 3, body);
-  path(c, '#ffffff22', () => { // soft sheen across the front
-    c.moveTo(x - half * 0.9, y + 9);
-    c.ellipse(x, y + 1, half * 0.9, 8, 0, Math.PI, 0, true);
-    c.lineTo(x + half * 0.7, y + 14);
-    c.ellipse(x, y + 6, half * 0.7, 8, 0, 0, Math.PI);
-  });
-  for (const d of [-1, 1]) { // ramps: thickness matches the collision radius
-    const ramp = () => { c.moveTo(x + d * half, y); c.lineTo(x + d * outer, base); };
-    stroke('#2a1204', RAMP_R * 2 + 3, ramp);
-    stroke(gold, RAMP_R * 2, ramp); // exactly the collision thickness
-    stroke('#fff6d0aa', 2, () => { c.moveTo(x + d * (half + 2), y - 3); c.lineTo(x + d * (outer + 1), base - 3); });
+  for (const d of [-1, 1]) { // ramps: a low wedge with a gold bar along the top
+    const tx = x + d * half, ox = x + d * outer;
+    path(c, gradient(c, 0, y, 0, base, '#1b6a62', '#0a3a36', '#04201e'), () => { c.moveTo(tx, y); c.lineTo(ox, base + 2); c.lineTo(tx, base + 2); c.closePath(); });
+    stroke('#2a1204', 2, () => { c.moveTo(tx, y); c.lineTo(ox, base + 2); });
+    for (const k of [0.35, 0.7]) disc(c, tx + (ox - tx) * k, y + RAMP_H * k + 6, 1.4, '#7ee8d4aa'); // rivets
+    const bar = () => { c.moveTo(tx, y); c.lineTo(ox, base); };
+    stroke('#2a1204', RAMP_R * 2 + 3, bar);
+    stroke(gold(y - 6, base + 6), RAMP_R * 2, bar); // exactly the collision thickness
+    stroke('#fffbe6cc', 1.4, () => { c.moveTo(tx + d * 3, y - 3.5); c.lineTo(ox, base - 3.5); });
   }
-  stroke('#2a1204', 6, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI)); // front lip
-  stroke(gold, 3.5, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
-  c.fillStyle = `hsl(48 100% ${72 + Math.sin(time * 5) * 12}%)`;
-  c.font = `bold ${width < 100 ? 9 : 11}px "Fredoka", "Trebuchet MS", system-ui, sans-serif`;
+  // cup body: lit like a polished cylinder
+  path(c, gradient(c, x - half, 0, x + half, 0, '#04201e', '#1f9a88', '#8ff2de', '#24a090', '#0a3a36', '#031614'), () => {
+    c.moveTo(x - half, y);
+    c.ellipse(x, y, half, 8, 0, Math.PI, 0, true);
+    c.lineTo(x + half, base + 2);
+    c.lineTo(x - half, base + 2);
+    c.closePath();
+  });
+  stroke('#2a1204', 2, () => { c.moveTo(x - half, y); c.lineTo(x - half, base + 2); c.moveTo(x + half, y); c.lineTo(x + half, base + 2); });
+  c.fillStyle = `hsl(48 100% ${74 + Math.sin(time * 5) * 12}%)`;
+  c.font = `bold ${width < 100 ? 8 : 10}px "Fredoka", "Trebuchet MS", system-ui, sans-serif`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.lineWidth = 3;
-  c.strokeStyle = '#06302c';
-  c.strokeText('FREE BALL', x, y + 20);
-  c.fillText('FREE BALL', x, y + 20);
+  c.lineWidth = 2.5;
+  c.strokeStyle = '#03201c';
+  c.strokeText('FREE BALL', x, y + 13);
+  c.fillText('FREE BALL', x, y + 13);
+  // front half of the rim: a gold tube
+  stroke('#2a1204', 7, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
+  stroke(gold(y - 2, y + 12), 4.5, () => c.ellipse(x, y, half, 8, 0, 0, Math.PI));
+  stroke('#fffbe6aa', 1, () => c.ellipse(x, y - 1, half - 1, 7, 0, 0.4, Math.PI - 0.4));
   for (const s of [-1, 1]) { // rim knobs
-    disc(c, x + s * half, y, RIM_R + 2, '#2a1204');
-    disc(c, x + s * half, y, RIM_R, radial(c, x + s * half - 2, y - 2, RIM_R, '#ffffff', '#ffd76a', '#9a5b08'));
+    const kx = x + s * half;
+    disc(c, kx, y + 1.5, RIM_R + 1.5, '#0008');
+    disc(c, kx, y, RIM_R + 1.5, '#2a1204');
+    disc(c, kx, y, RIM_R, radial(c, kx, y, RIM_R, '#ffffff', '#ffe08a', '#c48a22', '#6a3e08'));
+    oval(c, kx - 2, y - 2.6, 2.6, 1.6, '#ffffffdd', -0.5);
   }
 }

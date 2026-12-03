@@ -28,7 +28,7 @@ function depth(g, b) {
   const bx = G.bucketX(g), half = G.bucketWidth(g) / 2;
   for (const d of [-1, 1]) {
     worst = Math.max(worst, into(bx + d * half, G.BUCKET_Y, G.RIM_R));
-    const x1 = bx + d * half, y1 = G.BUCKET_Y, dx = d * G.WEDGE, dy = G.WEDGE;
+    const x1 = bx + d * half, y1 = G.BUCKET_Y, dx = d * G.RAMP_W, dy = G.RAMP_H;
     const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / (dx * dx + dy * dy)));
     worst = Math.max(worst, into(x1 + t * dx, y1 + t * dy, G.RAMP_R));
   }
@@ -106,6 +106,33 @@ for (const power of Object.keys(G.CHARACTERS)) {
   g.balls = [{ x: rim + G.RIM_R + G.BALL_R + 1, y: G.BUCKET_Y - 1, vx: 0, vy: 0, age: 0, lowestY: 0, stall: 0, fire: false }];
   for (let i = 0; i < 12; i++) G.step(g);
   assert(g.balls[0].vx > 400, `rim should bat the ball away, got vx ${g.balls[0].vx.toFixed(0)}`);
+}
+
+// The aim guide (and Wise Eye's 3-bounce guide) is exactly where the real ball goes.
+for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
+  const g = G.createGame('guide', level('guide'));
+  g.time = 3.3;
+  const { pts, bounces } = G.predictPath(g, a, 3);
+  assert(bounces.length >= 1, `no bounce predicted at ${a}`);
+  G.shoot(g, a);
+  for (let i = 0; i < pts.length && g.balls.length === 1; i++) {
+    G.step(g);
+    const b = g.balls[0];
+    if (b) assert(Math.hypot(b.x - pts[i][0], b.y - pts[i][1]) < 1e-9, `guide off by ${Math.hypot(b.x - pts[i][0], b.y - pts[i][1]).toFixed(2)}px at step ${i}, angle ${a}`);
+  }
+}
+
+// Hard hits stay lively (no "sinking" after a few bounces); soft touches are damped so balls settle.
+{
+  const hit = vy => {
+    const g = G.createGame('e', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300, y: 300, type: 'blue' }] });
+    g.state = 'flying';
+    g.balls = [{ x: 300, y: 300 - 18.5, vx: 0, vy, age: 0, lowestY: 0, stall: 0, fire: false }];
+    G.step(g);
+    return -g.balls[0].vy / vy;
+  };
+  assert(hit(500) > 0.8, `hard bounce kept only ${hit(500).toFixed(2)}`);
+  assert(hit(30) < 0.5, `soft touch bounced ${hit(30).toFixed(2)}`);
 }
 
 // A long high bounce in open air is never "unstuck": no sideways shove out of nowhere.

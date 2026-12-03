@@ -1,9 +1,11 @@
 // Pure game logic: no DOM, so test.js can run it under Node.
 const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a radius
-const GRAVITY = 1050, LAUNCH_SPEED = 760, BOUNCE = 0.7; // reach ~ LAUNCH_SPEED² / GRAVITY, kept close to before
+// Strong gravity keeps the ball quick; lively bounces (85% of impact speed kept) stop it
+// "dying" after a few hits. Only soft touches are damped, so a resting ball still settles.
+const GRAVITY = 1050, LAUNCH_SPEED = 760, BOUNCE = 0.85, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
 const LAUNCHER = { x: W / 2, y: 24 };
-const BUCKET_Y = 568, RIM_R = 7, WEDGE = 32, RAMP_R = 5; // wedges: sloped bumpers either side of the opening
+const BUCKET_Y = 580, RIM_R = 7, RAMP_W = 52, RAMP_H = 20, RAMP_R = 5; // gentle ramps either side of the opening, down to the floor
 const STEP = 1 / 240;
 
 // One character per level; hitting a green peg uses its power.
@@ -143,8 +145,9 @@ function collide(ball, cx, cy, r, solid = true) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    ball.vx -= (1 + BOUNCE) * vn * nx;
-    ball.vy -= (1 + BOUNCE) * vn * ny;
+    const e = vn < -SOFT_SPEED ? BOUNCE : SOFT_BOUNCE;
+    ball.vx -= (1 + e) * vn * nx;
+    ball.vy -= (1 + e) * vn * ny;
     // A dead-centre drop onto the top of something would otherwise bounce there forever.
     if (ny < -0.99 && Math.abs(ball.vx) < 5) ball.vx += cx < W / 2 ? 12 : -12;
   }
@@ -153,7 +156,7 @@ function collide(ball, cx, cy, r, solid = true) {
 
 const bucketWidth = g => (g.wide ? 180 : 84);
 // The path is the same at either width, so Big Basket widens it in place instead of making it jump.
-const BUCKET_TRAVEL = W / 2 - 90 - RIM_R - WEDGE, BUCKET_SPEED = 1.1;
+const BUCKET_TRAVEL = W / 2 - 90 - RIM_R - RAMP_W, BUCKET_SPEED = 1.1;
 const bucketX = g => W / 2 + Math.sin(g.time * BUCKET_SPEED) * BUCKET_TRAVEL;
 const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * BUCKET_TRAVEL;
 
@@ -161,13 +164,38 @@ const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * BUCKET_TR
 // sweeping into the ball bats it away properly instead of sinking into it.
 function collideBucket(g, ball) {
   const bx = bucketX(g), half = bucketWidth(g) / 2, vb = bucketVx(g);
+  let touched = false;
   ball.vx -= vb;
   for (let pass = 0; pass < 2; pass++)
     for (const d of [-1, 1]) {
-      collide(ball, bx + d * half, BUCKET_Y, RIM_R);
-      collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + WEDGE), BUCKET_Y + WEDGE, RAMP_R);
+      touched = collide(ball, bx + d * half, BUCKET_Y, RIM_R) || touched;
+      touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R) || touched;
     }
   ball.vx += vb;
+  return touched;
+}
+
+// Where a shot at this angle will go, using exactly the per-step physics of step() (pegs and
+// the moving bucket), without lighting anything. Returns every step's position and the indices
+// where it bounced; stops a little after the last bounce asked for.
+function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
+  const ball = newBall(LAUNCHER.x, LAUNCHER.y, ...launchVelocity(angle));
+  ball.fire = g.fire;
+  const sim = { time: g.time, wide: g.wide }, pts = [], bounces = [];
+  let cooling = 0, tail = Infinity;
+  for (let i = 0; i < maxSteps && i < tail && ball.y < H + BALL_R; i++) {
+    sim.time += STEP;
+    const hit = moveBall(ball, g.pegs, STEP) && !ball.fire;
+    const bucket = collideBucket(sim, ball);
+    pts.push([ball.x, ball.y]);
+    if ((hit || bucket) && !cooling) {
+      bounces.push(pts.length - 1);
+      cooling = 12; // one contact can last a few steps
+      if (bounces.length === maxBounces) tail = i + (maxBounces > 1 ? 30 : 1);
+    }
+    if (cooling) cooling--;
+  }
+  return { pts, bounces };
 }
 
 // Ball against a thick line segment (bucket wedges).
@@ -250,7 +278,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, BUCKET_Y, RIM_R, WEDGE, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
+    W, H, PEG_R, BALL_R, STEP, predictPath, BUCKET_Y, RIM_R, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText,
   };
 }

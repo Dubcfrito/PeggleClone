@@ -27,8 +27,27 @@ public sealed class Rng
 public static class LevelGenerator
 {
     public const int W = 800, PegR = 10, BrickR = 7, BrickHalf = 10, BallR = 8;
-    static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Chevron", "Sunburst", "Halo", "Rows"];
-    const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13;
+    static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Chevron", "Sunburst", "Halo", "Rows",
+        "Flower", "Star", "Moon", "Mushroom", "Butterfly", "Cloud", "Pine"];
+    const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13, Flower = 14, Star = 15, Moon = 16, Mushroom = 17, Butterfly = 18, Cloud = 19, Pine = 20;
+    // Shapes that only read well with room to be big, and shapes that need the board's centre line.
+    static bool Tall(int k) => k is 0 or 5 or Heart or 9 or Sunburst or Halo or Flower or Star or Moon or Mushroom or Butterfly or Pine;
+    static bool CentreOnly(int k) => k is Heart or Butterfly;
+    static readonly int[] TallKinds = Enumerable.Range(0, 21).Where(Tall).ToArray();
+
+    // Evenly spaced points along any parametric curve f(t), t from t0 to t1.
+    static IEnumerable<(double x, double y, double? a)> Curve(Func<double, (double x, double y)> f, double t0, double t1)
+    {
+        var prev = f(t0);
+        double acc = Spacing;
+        for (int i = 1; i <= 2000; i++)
+        {
+            var p = f(t0 + (t1 - t0) * i / 2000);
+            acc += Dist(p.x - prev.x, p.y - prev.y);
+            if (acc >= Spacing) { acc = 0; yield return (p.x, p.y, Math.Atan2(p.y - prev.y, p.x - prev.x)); }
+            prev = p;
+        }
+    }
     static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide"];
     const double Spacing = 37; // centre-to-centre along a shape
 
@@ -143,6 +162,55 @@ public static class LevelGenerator
                 var outer = Ellipse(cx, cy, R, R, 0, 2 * Math.PI).Select(p => (p.x, p.y, (double?)null));
                 return R * 0.5 < 30 ? outer : outer.Concat(Ellipse(cx, cy, R * 0.5, R * 0.5, 0, 2 * Math.PI).Select(p => (p.x, p.y, (double?)null)));
             }
+            case Flower: // scalloped petals round a small centre of round pegs
+            {
+                int petals = 5 + r.Int(3);
+                var rim = Curve(t => { double rr = R * (0.62 + 0.38 * Math.Cos(petals * t)); return (cx + rr * Math.Cos(t), cy + rr * Math.Sin(t)); }, 0, 2 * Math.PI);
+                return rim.Concat(Ellipse(cx, cy, R * 0.22, R * 0.22, 0, 2 * Math.PI).Select(p => (p.x, p.y, (double?)null)));
+            }
+            case Star:
+            {
+                var v = Enumerable.Range(0, 11).Select(i => { double t = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 == 0 ? R : R * 0.45; return (cx + rr * Math.Cos(t), cy + rr * Math.Sin(t)); }).ToArray();
+                return Along(v);
+            }
+            case Moon: // crescent opening to one side
+            {
+                double d = r.Next() < 0.5 ? -1 : 1;
+                return Ellipse(cx, cy, R, R, d < 0 ? -0.65 * Math.PI : 0.35 * Math.PI, d < 0 ? 0.65 * Math.PI : 1.65 * Math.PI)
+                    .Concat(Ellipse(cx - d * R * 0.42, cy, R * 0.72, R * 0.72, d < 0 ? -0.5 * Math.PI : 0.5 * Math.PI, d < 0 ? 0.5 * Math.PI : 1.5 * Math.PI));
+            }
+            case Mushroom: // domed cap, flat underside, two-line stem
+            {
+                double capY = cy - R * 0.15, w = Math.Min(rx, R * 1.3);
+                return Ellipse(cx, capY, w, R * 0.75, Math.PI, 2 * Math.PI)
+                    .Concat(Along((cx - w * 0.85, capY + 4), (cx + w * 0.85, capY + 4)))
+                    .Concat(Along((cx - R * 0.25, capY + 40), (cx - R * 0.25, cy + R)))
+                    .Concat(Along((cx + R * 0.25, capY + 40), (cx + R * 0.25, cy + R)));
+            }
+            case Butterfly: // centred: an upper and a lower wing each side, round-peg body
+            {
+                var wings = Ellipse(cx - R * 0.55, cy - R * 0.32, R * 0.5, R * 0.42, 0, 2 * Math.PI)
+                    .Concat(Ellipse(cx - R * 0.42, cy + R * 0.45, R * 0.36, R * 0.3, 0, 2 * Math.PI));
+                return wings.Concat(Enumerable.Range(-1, 3).Select(i => (cx, cy + i * 30.0, (double?)null)));
+            }
+            case Cloud: // a row of puffs over a flat base
+            {
+                int puffs = Math.Max(2, (int)(2 * rx / 90));
+                double pr = rx / puffs, py = cy + Math.Min(ry, pr) * 0.4;
+                var pts = new List<(double, double, double?)>();
+                for (int i = 0; i < puffs; i++) pts.AddRange(Ellipse(cx - rx + pr * (2 * i + 1), py, pr, Math.Min(ry, pr) * 0.9, Math.PI, 2 * Math.PI));
+                return pts.Concat(Along((cx - rx + pr * 0.3, py + 6), (cx + rx - pr * 0.3, py + 6)));
+            }
+            case Pine: // three stacked tiers and a trunk
+            {
+                var pts = new List<(double, double, double?)>();
+                for (int i = 0; i < 3; i++)
+                {
+                    double w = R * (0.5 + 0.25 * i), top = cy - R + i * R * 0.45, bottom = top + R * 0.6;
+                    pts.AddRange(Along((cx - w, bottom), (cx, top), (cx + w, bottom)));
+                }
+                return pts.Concat(Along((cx, cy + R * 0.55), (cx, cy + R)).Select(p => (p.x, p.y, (double?)Math.PI / 2)));
+            }
             default: // rows: two or three staggered rows of flat bricks
             {
                 int rows = ry < 40 ? 2 : 3;
@@ -207,14 +275,13 @@ public static class LevelGenerator
                 Add(W - x, y, angle is double v ? Math.PI - v : null);
             }
         }
-        // Round shapes (ring, spiral, heart, diamond, sunburst, halo) only go in tall bands, or they come out tiny.
+        // Tall shapes only go in tall bands, or they come out tiny.
         int Pick(bool centred, int avoid, double ry)
         {
             while (true)
             {
-                int k = rng.Int(Names.Length);
-                bool round = k is 0 or 5 or Heart or 9 or Sunburst or Halo;
-                if (k != avoid && (centred || k != Heart) && (!round || ry >= 50)) return k;
+                int k = ry >= 42 && rng.Next() < 0.6 ? TallKinds[rng.Int(TallKinds.Length)] : rng.Int(Names.Length); // tall bands favour pictures
+                if (k != avoid && (centred || !CentreOnly(k)) && (!Tall(k) || ry >= 42)) return k;
             }
         }
 
@@ -223,7 +290,7 @@ public static class LevelGenerator
         for (int attempt = 0; attempt < 8 && best.pegs.Count < 70; attempt++)
         {
             pegs = []; shapeOf.Clear(); used = [];
-            int bands = 2 + rng.Int(3), last = -1;
+            int bands = rng.Next() < 0.15 ? 4 : 2 + rng.Int(2), last = -1;
             const double top = 135, bottom = 485, lane = 26;
             var weights = Enumerable.Range(0, bands).Select(_ => rng.Between(0.7, 1.3)).ToArray();
             double room = bottom - top - lane * (bands - 1), y0 = top;
