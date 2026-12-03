@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24103f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pegfall</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
@@ -39,12 +42,38 @@
   dialog input { font: inherit; padding: 6px 12px; border-radius: 99px; border: 2px solid #2a1204; width: 150px; }
   dialog li button { padding: 2px 12px; font-size: 13px; margin: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  button { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  #stage { position: relative; display: flex; }
+  #menuBtn, #turn { display: none; }
+  dialog { max-height: calc(100dvh - 24px); overflow: auto; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); }
+  /* Phones held upright: board edge to edge, buttons in a grid under it, a nudge to turn sideways. */
+  @media (orientation: portrait) and (max-width: 760px) {
+    body { padding: max(6px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)); justify-content: flex-start; gap: 12px; }
+    canvas { width: 100vw; border-radius: 0; }
+    nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: calc(100vw - 24px); }
+    nav button { padding: 12px 8px; font-size: 15px; }
+    #turn { display: block; color: #ffe9a0; font-size: 14px; opacity: .85; text-align: center; }
+  }
+  /* Phones on their side: the board takes the whole screen, buttons tuck into a menu. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); justify-content: center; }
+    canvas { width: min(100vw, calc(100dvh * 1000 / 766)); border-radius: 0; box-shadow: none; }
+    #menuBtn { display: block; position: absolute; left: 8px; top: 8px; padding: 6px 12px; font-size: 18px; line-height: 1; z-index: 2; }
+    nav { display: none; position: fixed; inset: 0; z-index: 3; background: #0b0518d8; backdrop-filter: blur(3px);
+          align-content: center; justify-content: center; grid-template-columns: repeat(3, minmax(150px, auto)); gap: 12px; }
+    nav.open { display: grid; }
+  }
 </style>
 </head>
 <body>
+<div id="stage">
 <canvas id="c" width="1000" height="766" tabindex="0"
-  aria-label="Game board. Left and right arrows aim, space shoots."></canvas>
-<nav>
+  aria-label="Game board. Left and right arrows aim, space shoots. On a touch screen, drag to aim and tap to shoot."></canvas>
+<button id="menuBtn" aria-label="Menu" aria-expanded="false">☰</button>
+</div>
+<div id="turn">↻ Turn your phone sideways for a bigger board</div>
+<nav id="nav">
   <button id="daily">Daily challenge</button>
   <button id="challenge">Challenges</button>
   <button id="random">Random level</button>
@@ -52,6 +81,7 @@
   <button id="who"></button>
   <button id="board">Scoreboard</button>
   <button id="mute"></button>
+  <button id="full" hidden>Full screen</button>
 </nav>
 <div id="status" class="sr" aria-live="polite"></div>
 
@@ -246,9 +276,32 @@ function aim(e) {
   const y = (e.clientY - r.top) * CH / r.height - TOP - FY - LAUNCHER.y;
   angle = clamp(Math.atan2(x, Math.max(y, 1)));
 }
-canvas.onpointermove = aim;
-canvas.onpointerdown = e => { unlockAudio(); canvas.setPointerCapture(e.pointerId); aim(e); };
-canvas.onpointerup = e => { if (e.button === 0) { unlockAudio(); aim(e); shoot(g, angle); } };
+// Mouse: point to aim, click to shoot. Touch: drag anywhere to swing the aim (so the finger never
+// hides the guide), tap to shoot.
+let touch = null, touched = false;
+const coarse = matchMedia('(pointer: coarse)');
+canvas.onpointerdown = e => {
+  unlockAudio();
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+  if (e.pointerType === 'mouse') return aim(e);
+  touched = true;
+  touch = { id: e.pointerId, x: e.clientX, y: e.clientY, from: angle, t: performance.now(), moved: false };
+};
+canvas.onpointermove = e => {
+  if (e.pointerType === 'mouse') return aim(e);
+  if (!touch || e.pointerId !== touch.id) return;
+  if (Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > 10) touch.moved = true;
+  if (touch.moved) angle = clamp(touch.from + (e.clientX - touch.x) * 0.005); // per screen pixel, so fine aim is easy on any size
+};
+canvas.onpointerup = e => {
+  if (e.pointerType === 'mouse') { if (e.button === 0) { aim(e); shoot(g, angle); } return; }
+  if (touch && e.pointerId === touch.id && !touch.moved && performance.now() - touch.t < 450) shoot(g, angle);
+  touch = null;
+};
+canvas.onpointercancel = () => { touch = null; };
+// Phones: a short buzz for the big moments.
+const BUZZ = { bucket: [30, 40, 30], power: 25, fever: [80, 60, 120], spinwin: [40, 60, 40, 60, 80], spinlose: 160, won: [60, 80, 160] };
+const buzz = type => { if (touched && BUZZ[type] && navigator.vibrate) try { navigator.vibrate(BUZZ[type]); } catch {} };
 canvas.onkeydown = e => {
   const turn = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (turn) angle = clamp(angle + turn * (e.shiftKey ? 0.005 : 0.03));
@@ -260,6 +313,7 @@ canvas.onkeydown = e => {
 function handleEvents() {
   for (const e of g.events.splice(0)) {
     SOUNDS[e.type]?.(e);
+    buzz(e.type);
     if (e.type === 'hit') {
       popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
       rings.push({ x: e.x, y: e.y, age: 0, color: PEG_COLORS[e.peg][0] });
@@ -691,6 +745,8 @@ function drawField() {
     }
   }
   if (g.spin) drawSpinner(g.spin);
+  if (g.state === 'aim' && !g.shots.length && (coarse.matches || touched))
+    text('Drag to aim  ·  Tap to shoot', W / 2, H - 70, 22, '#fff8e0');
   if (g.message) {
     const y = g.fever ? 260 : 530, size = g.fever ? 58 : 28;
     text(g.message, W / 2, y, size, goldText(y, size));
@@ -968,6 +1024,23 @@ $('padd').onclick = addPlayer;
 $('pname').onkeydown = e => { if (e.key === 'Enter') addPlayer(); };
 $('pclose').onclick = () => $('players').close();
 $('board').onclick = showScores;
+const nav = $('nav'), menuBtn = $('menuBtn');
+const setMenu = open => { nav.classList.toggle('open', open); menuBtn.setAttribute('aria-expanded', open); };
+menuBtn.onclick = () => setMenu(!nav.classList.contains('open'));
+nav.addEventListener('click', e => { if (e.target === nav || e.target.closest('button')) setMenu(false); });
+if (document.fullscreenEnabled) {
+  const full = $('full');
+  full.hidden = false;
+  const label = () => { full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; };
+  full.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape').catch(() => {}); }
+    } catch {}
+  };
+  document.addEventListener('fullscreenchange', label);
+  label();
+}
 $('sclose').onclick = () => $('scores').close();
 
 const muteLabel = () => { $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
