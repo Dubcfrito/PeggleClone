@@ -94,6 +94,9 @@ const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets
 const scenery = Object.assign(document.createElement('canvas'), { width: W, height: H });
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
+// Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
+let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
 function load() {
@@ -164,6 +167,7 @@ async function start() {
   angle = 0;
   popups = [];
   sparks = [];
+  litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0;
   best = 0;
   api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
@@ -239,7 +243,13 @@ canvas.onkeydown = e => {
 function handleEvents() {
   for (const e of g.events.splice(0)) {
     SOUNDS[e.type]?.(e);
-    if (e.type === 'hit') popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
+    if (e.type === 'hit') {
+      popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
+      rings.push({ x: e.x, y: e.y, age: 0, color: PEG_COLORS[e.peg][0] });
+      const peg = g.pegs.find(p => p.x === e.x && p.y === e.y);
+      if (peg) litAt.set(peg, clock);
+    }
+    if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9 }[e.type] || 0);
     if (['hit', 'power', 'bucket', 'fever'].includes(e.type)) {
       const n = e.type === 'hit' ? 5 : 30;
       for (let i = 0; i < n; i++) {
@@ -498,6 +508,7 @@ function drawField() {
   ctx.beginPath();
   ctx.rect(0, 0, W, H);
   ctx.clip();
+  if (shake > 0.1) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   ctx.drawImage(scenery, 0, 0);
 
   if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
@@ -520,10 +531,39 @@ function drawField() {
     }
   }
 
-  for (const p of g.pegs) drawPeg(ctx, p);
+  ctx.globalCompositeOperation = 'lighter'; // lit pegs glow and breathe
+  for (const p of g.pegs) if (p.hit)
+    disc(ctx, p.x, p.y, PEG_R + 7 + Math.sin(clock * 6 + p.x) * 1.5, PEG_COLORS[p.type][0] + '40');
+  ctx.globalCompositeOperation = 'source-over';
+  for (const p of g.pegs) { // a lit peg squashes up and settles back
+    const k = (clock - (litAt.get(p) ?? -9)) / 0.3;
+    scaled(p.x, p.y, k < 1 ? 1 + 0.45 * Math.sin(k * Math.PI) * (1 - k) : 1, () => drawPeg(ctx, p));
+  }
+  for (const p of pops) { // cleared pegs swell and fade out, one after another
+    if (p.age < 0) { drawPeg(ctx, p.peg); continue; }
+    const k = p.age / 0.22;
+    ctx.globalAlpha = Math.max(0, 1 - k);
+    scaled(p.peg.x, p.peg.y, 1 + 0.5 * k, () => drawPeg(ctx, p.peg));
+    ctx.globalAlpha = 1;
+  }
+  for (const r of rings) {
+    const k = r.age / 0.35;
+    ctx.strokeStyle = r.color + Math.round(200 * (1 - k)).toString(16).padStart(2, '0');
+    ctx.lineWidth = 3 * (1 - k) + 0.5;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, PEG_R + 2 + k * 20, 0, 7);
+    ctx.stroke();
+  }
 
   drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false);
 
+  for (const b of g.balls) { // motion trail
+    const t = trails.get(b) || [];
+    for (let i = 0; i < t.length; i++) {
+      const k = (i + 1) / (t.length + 1);
+      disc(ctx, t[i][0], t[i][1], BALL_R * (0.35 + 0.55 * k), b.fire ? `hsl(30 100% 60% / ${0.35 * k})` : `rgba(220,235,255,${0.3 * k})`);
+    }
+  }
   for (const b of g.balls) {
     if (b.fire) for (let i = 1; i <= 6; i++)
       disc(ctx, b.x - b.vx * i * 0.006, b.y - b.vy * i * 0.006, BALL_R + 5 - i, `hsl(${50 - i * 8} 100% 55% / 0.6)`);
@@ -559,8 +599,33 @@ function drawField() {
   ctx.restore();
 }
 
+function scaled(x, y, s, draw) {
+  if (s === 1) return draw();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.translate(-x, -y);
+  draw();
+  ctx.restore();
+}
+
 function animate(dt) {
   clock += dt;
+  shake *= Math.exp(-dt * 12);
+  for (const r of rings) r.age += dt;
+  rings = rings.filter(r => r.age < 0.35);
+  for (const p of pops) {
+    const was = p.age;
+    p.age += dt;
+    if (was < 0 && p.age >= 0) for (let i = 0; i < 6; i++) {
+      const a = Math.random() * 7, v = 60 + Math.random() * 90;
+      sparks.push({ x: p.peg.x, y: p.peg.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, color: `hsl(${Math.random() * 360} 95% 72%)` });
+    }
+  }
+  pops = pops.filter(p => p.age < 0.22);
+  const next = new Map();
+  for (const b of g.balls) next.set(b, [...(trails.get(b) || []), [b.x, b.y]].slice(-9));
+  trails = next;
   for (const s of sparks) { s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; }
   for (const p of popups) p.age += dt;
   sparks = sparks.filter(s => s.age < 0.8);
@@ -584,7 +649,12 @@ function frame(now) {
     return requestAnimationFrame(frame);
   }
   pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
+  const pegsBefore = g.pegs;
   for (; pending >= STEP; pending -= STEP) step(g);
+  if (g.pegs !== pegsBefore) { // lit pegs just cleared: pop them in the order they were hit
+    const gone = pegsBefore.filter(p => !g.pegs.includes(p)).sort((a, b) => (litAt.get(a) ?? 0) - (litAt.get(b) ?? 0));
+    gone.forEach((peg, i) => pops.push({ peg, age: -Math.min(i * 0.05, 1.2) }));
+  }
   handleEvents();
   animate(dt);
   drawStrip();

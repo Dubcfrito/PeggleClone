@@ -1,9 +1,11 @@
 // Pure game logic: no DOM, so test.js can run it under Node.
 const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 const BRICK_R = 7, BRICK_HALF = 10; // a brick is a capsule: a segment with a radius
-// Strong gravity keeps the ball quick; lively bounces (85% of impact speed kept) stop it
-// "dying" after a few hits. Only soft touches are damped, so a resting ball still settles.
-const GRAVITY = 1050, LAUNCH_SPEED = 760, BOUNCE = 0.85, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
+// Bounces keep 68% of impact speed with a little grip along the surface, and nothing leaves a
+// bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
+// Only soft touches are damped harder, so a resting ball still settles.
+const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.68, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
+const FRICTION = 0.06, MAX_BOUNCE_SPEED = 620;
 const LAUNCHER = { x: W / 2, y: 24 };
 // The bucket: gentle ramps either side of the opening, down to the floor. Each ramp is a
 // capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
@@ -134,7 +136,13 @@ function moveBall(ball, pegs, dt, onPeg) {
     }
     if (!moved || ball.fire) break;
   }
+  if (touched && !ball.fire) capSpeed(ball);
   return touched;
+}
+
+function capSpeed(ball) {
+  const s = Math.hypot(ball.vx, ball.vy);
+  if (s > MAX_BOUNCE_SPEED) { ball.vx *= MAX_BOUNCE_SPEED / s; ball.vy *= MAX_BOUNCE_SPEED / s; }
 }
 
 // Circle against the ball; bounces it when solid.
@@ -147,7 +155,12 @@ function collide(ball, cx, cy, r, solid = true) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    const e = vn < -SOFT_SPEED ? BOUNCE : SOFT_BOUNCE;
+    const hard = vn < -SOFT_SPEED, e = hard ? BOUNCE : SOFT_BOUNCE;
+    if (hard) { // grip: shave a little off the sliding (tangential) part
+      const vt = ball.vx * -ny + ball.vy * nx;
+      ball.vx -= FRICTION * vt * -ny;
+      ball.vy -= FRICTION * vt * nx;
+    }
     ball.vx -= (1 + e) * vn * nx;
     ball.vy -= (1 + e) * vn * ny;
     // A dead-centre drop onto the top of something would otherwise bounce there forever.
@@ -173,6 +186,7 @@ function collideBucket(g, ball) {
       touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R) || touched;
     }
   ball.vx += vb;
+  if (touched) capSpeed(ball);
   return touched;
 }
 
@@ -279,7 +293,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
+    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText,
   };
 }

@@ -122,7 +122,7 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
   }
 }
 
-// Hard hits stay lively (no "sinking" after a few bounces); soft touches are damped so balls settle.
+// Hard hits bounce but don't spring (no "sinking", no flinging); soft touches are damped so balls settle.
 {
   const hit = vy => {
     const g = G.createGame('e', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300, y: 300, type: 'blue' }] });
@@ -131,7 +131,8 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
     G.step(g);
     return -g.balls[0].vy / vy;
   };
-  assert(hit(500) > 0.8, `hard bounce kept only ${hit(500).toFixed(2)}`);
+  assert(hit(500) > 0.6 && hit(500) < 0.75, `hard bounce kept ${hit(500).toFixed(2)}`);
+  assert(hit(1400) <= 620 / 1400 + 1e-9, `a long fall bounced back at ${(hit(1400) * 1400).toFixed(0)}`);
   assert(hit(30) < 0.5, `soft touch bounced ${hit(30).toFixed(2)}`);
 }
 
@@ -142,6 +143,20 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
   g.state = 'flying';
   g.balls = [{ x: 200, y: 500, vx: 0, vy: -650, age: 0, lowestY: 500, stall: 0, fire: false }];
   while (g.balls.length) { G.step(g); if (g.balls[0]) assert.strictEqual(g.balls[0].vx, 0, 'ball was kicked mid-air'); }
+}
+// Pegs never add energy: across a spread of shots, no peg contact leaves the ball with more
+// speed + height than it had (the moving bucket may still bat it, so stay above it).
+{
+  const E = b => 0.5 * (b.vx * b.vx + b.vy * b.vy) - G.GRAVITY * b.y;
+  for (let a = -1.3; a <= 1.3; a += 0.1) {
+    const g = G.createGame('energy', level('guide'));
+    G.shoot(g, a);
+    for (let i = 0; i < 240 * 15 && g.balls.length; i++) {
+      const b = g.balls[0], e0 = E(b);
+      G.step(g);
+      if (g.balls[0] === b && b.y < G.BUCKET_Y - 40) assert(E(b) <= e0 + 50, `peg added ${(E(b) - e0).toFixed(0)} energy at angle ${a.toFixed(1)}`);
+    }
+  }
 }
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log('ok');
