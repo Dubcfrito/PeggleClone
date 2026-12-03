@@ -210,5 +210,30 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
   assert(spins > 100 && wins > spins * 0.3 && wins < spins * 0.7, `wheel won ${wins}/${spins}`);
 }
 
+// A bowl of curved bricks (the generator's rail): a ball dropped in rides it down and leaves
+// through the gap at the bottom instead of rattling or getting stuck.
+{
+  const R = 320, cy = 488 - R, pegs = [];
+  for (let t = Math.PI / 2 + 33.5 / R / 2; t <= Math.PI; t += 33.5 / R) {
+    const x = 400 + R * Math.cos(t), y = cy + R * Math.sin(t);
+    if (x > 400 - 42) continue;
+    pegs.push({ x, y, a: t + Math.PI / 2, c: 1 / R, type: 'blue' }, { x: 800 - x, y, a: Math.PI - (t + Math.PI / 2), c: -1 / R, type: 'blue' });
+  }
+  for (const x0 of [95, 140, 660, 705]) { // onto the steep sides
+    const g = G.createGame('bowl', { name: '', power: 'multi', balls: 10, pegs: pegs.concat([{ x: 400, y: 130, type: 'orange' }]) });
+    g.state = 'flying';
+    g.balls = [{ x: x0, y: 140, vx: 0, vy: 0, age: 0, lowestY: 140, stall: 0, fire: false }];
+    let riding = 0, steps = 0;
+    while (g.balls.length && g.balls[0].y < 500 && steps++ < 240 * 10) {
+      G.step(g);
+      const b = g.balls[0];
+      if (b && g.pegs.some(p => { const [cx, cy] = G.contact(p, b); return Math.hypot(b.x - cx, b.y - cy) < G.BALL_R + 0.6; })) riding++;
+    }
+    assert(steps < 240 * 10, `ball dropped at ${x0} never left the bowl`);
+    assert(riding > 60, `ball dropped at ${x0} only touched the bowl for ${riding} steps`);
+    assert(g.shotHits > 3, `ball dropped at ${x0} lit only ${g.shotHits} bricks riding the bowl`);
+  }
+}
+
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log('ok');

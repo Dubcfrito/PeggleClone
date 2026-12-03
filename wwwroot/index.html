@@ -12,13 +12,14 @@
          background: radial-gradient(ellipse at 50% -10%, #5a2a8a, #24103f 55%, #0b0518);
          display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; }
   nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-  button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .02em;
-           padding: 8px 20px; border-radius: 99px; border: 2px solid #2a1204; text-shadow: 0 2px 0 #4a0f3c;
-           background: linear-gradient(#ffffff40, #ffffff00 50%) border-box, linear-gradient(#c0378f, #7a1660) padding-box;
-           box-shadow: inset 0 0 0 2px #f2c453, inset 0 3px 0 #ffffff55, 0 4px 0 #2a1204, 0 8px 16px #0008;
-           transition: filter .15s, transform .05s; }
-  button:hover { filter: brightness(1.12); }
-  button:active { transform: translateY(3px); box-shadow: inset 0 0 0 2px #f2c453, 0 1px 0 #2a1204, 0 3px 8px #0008; }
+  button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .03em;
+           padding: 9px 22px; border-radius: 99px; border: 2px solid #2a1204; text-shadow: 0 1px 0 #3a0a30, 0 2px 4px #0008;
+           background: linear-gradient(#ffffff55, #ffffff10 48%, #ffffff00 52%) padding-box, linear-gradient(#d24aa2, #9a2078 55%, #6a0f52) padding-box;
+           box-shadow: inset 0 0 0 1.5px #ffe08a, inset 0 0 0 3px #a8661a, inset 0 -3px 6px #3a0a3088, 0 4px 0 #2a1204, 0 8px 18px #000a;
+           transition: filter .15s, transform .12s, box-shadow .15s; }
+  button:hover { filter: brightness(1.1) saturate(1.1); transform: translateY(-1px);
+                 box-shadow: inset 0 0 0 1.5px #fff0b8, inset 0 0 0 3px #c8862a, inset 0 -3px 6px #3a0a3088, 0 5px 0 #2a1204, 0 10px 22px #000a, 0 0 18px #ffb43a55; }
+  button:active { transform: translateY(3px); box-shadow: inset 0 0 0 1.5px #ffe08a, inset 0 0 0 3px #a8661a, inset 0 2px 6px #0008, 0 1px 0 #2a1204, 0 3px 8px #0008; }
   button:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
   canvas { width: min(100%, 1100px, calc((100dvh - 26px - var(--nav, 50px)) * 1000 / 766)); aspect-ratio: 1000 / 766;
            border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0008, 0 20px 60px #000c; }
@@ -87,16 +88,29 @@
 const $ = id => document.getElementById(id);
 const canvas = $('c');
 let ctx = canvas.getContext('2d'); // swapped briefly while painting the cached frame
+// Draw at the screen's real pixel density (up to 2x) so edges and text stay crisp; all drawing code
+// works in layout units and each canvas carries the scale in its transform.
+const DPR = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+const hiCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w * DPR), height: Math.round(h * DPR) });
+const scaled2d = cv => { const c = cv.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0); return c; };
 // The cabinet is laid out in a 1000x736 space drawn TOP px down, under a strip for the level title.
 const VW = 1000, VH = 736, TOP = 30, CH = VH + TOP, FX = 100, FY = 108;
 const MAX_ANGLE = 1.45;
 const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets the same day
-const scenery = Object.assign(document.createElement('canvas'), { width: W, height: H });
+canvas.width = Math.round(1000 * DPR);
+canvas.height = Math.round(766 * DPR);
+const scenery = hiCanvas(W, H);
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
 // Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
 let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap();
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// Side gauges ease toward the game's numbers instead of jumping: fever fill, ball column, count pops.
+let feverShown = 0, feverLit = [], ballStack = [], ballsLeaving = [], lastMult = 1, multPop = 0, lastCount = null, countPop = 0;
+let barTop = 640, shownScore = 0, lastScore = 0, scorePop = 0, flyers = [];
+// Floating light motes drifting up through the board.
+const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 1.8,
+  vy: -(6 + Math.random() * 14), sway: 6 + Math.random() * 12, ph: Math.random() * 7, tw: 1 + Math.random() * 2 }));
 
 // URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
 function load() {
@@ -135,7 +149,7 @@ const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 const BACKGROUND_COUNT = 6;
 let sceneryFor = '';
 function loadScenery() {
-  const id = sceneryFor = `art-${mode}${seed}`, c = scenery.getContext('2d'), rng = makeRng(id);
+  const id = sceneryFor = `art-${mode}${seed}`, c = scaled2d(scenery), rng = makeRng(id);
   paintScenery(c, rng);
   const img = new Image();
   img.onload = () => {
@@ -168,6 +182,8 @@ async function start() {
   popups = [];
   sparks = [];
   litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap();
+  feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
+  barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
   best = 0;
   api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
@@ -199,7 +215,8 @@ async function finish() {
     : 'Score not saved: server unreachable';
   $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'Random level';
   $('share').textContent = 'Share score';
-  const hero = $('hero').getContext('2d');
+  $('hero').width = $('hero').height = Math.round(120 * DPR);
+  const hero = scaled2d($('hero'));
   hero.clearRect(0, 0, 120, 120);
   drawCharacter(hero, g.power, 60, 62, 48);
   $('end').showModal();
@@ -306,7 +323,15 @@ function badge(x, y, r) {
   disc(ctx, x, y, r + 3, gradient(ctx, x, y - r, x, y + r, '#7a4a0e', '#ffe9a0')); // inner bevel
   disc(ctx, x, y, r + 1, '#120626');
   disc(ctx, x, y, r, radial(ctx, x, y, r, '#8fd0ff', '#2f55c8', '#0c1240'));
-  oval(ctx, x - r * 0.15, y - r * 0.55, r * 0.62, r * 0.28, gradient(ctx, 0, y - r * 0.8, 0, y - r * 0.3, '#ffffff90', '#ffffff10'), -0.2);
+}
+// The bubble's glass, drawn over whatever sits inside it: a shadowed rim and a curved shine.
+function badgeGlass(x, y, r) {
+  const rim = ctx.createRadialGradient(x, y, r * 0.72, x, y, r);
+  rim.addColorStop(0, '#0c124000');
+  rim.addColorStop(1, '#0c1240b0');
+  disc(ctx, x, y, r, rim);
+  oval(ctx, x - r * 0.15, y - r * 0.58, r * 0.6, r * 0.25, gradient(ctx, 0, y - r * 0.8, 0, y - r * 0.33, '#ffffffa0', '#ffffff08'), -0.2);
+  disc(ctx, x + r * 0.55, y + r * 0.5, r * 0.07, '#ffffff70');
 }
 
 // Glass tube with gold caps, for the ball stack and fever meter.
@@ -343,10 +368,10 @@ function gem(x, y, r, hue) {
 }
 
 // Everything that never changes is painted once into frameArt.
-const frameArt = Object.assign(document.createElement('canvas'), { width: VW, height: CH });
+const frameArt = hiCanvas(VW, CH);
 function paintFrame() {
   const main = ctx;
-  ctx = frameArt.getContext('2d');
+  ctx = scaled2d(frameArt);
   // lacquered wood
   box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.4, CH, '#8a2470', '#521043', '#74195e', '#3a0a30'));
   ctx.save();
@@ -392,19 +417,21 @@ function paintFrame() {
   tube(46);
   tube(VW - 46);
   badge(46, 156, 28);
+  badgeGlass(46, 156, 28);
   badge(VW - 46, 156, 28);
+  badgeGlass(VW - 46, 156, 28);
 
   ctx.restore();
-  const img = ctx.getImageData(0, 0, VW, CH), d = img.data; // fine grain so fills don't look flat
+  const img = ctx.getImageData(0, 0, frameArt.width, frameArt.height), d = img.data; // fine grain so fills don't look flat
   for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   ctx.putImageData(img, 0, 0);
   ctx = main;
 }
 
 // Inner shadow and a faint glass glare over the play field.
-const fieldShade = Object.assign(document.createElement('canvas'), { width: W, height: H });
+const fieldShade = hiCanvas(W, H);
 {
-  const c = fieldShade.getContext('2d');
+  const c = scaled2d(fieldShade);
   c.shadowColor = '#000c';
   c.shadowBlur = 30;
   c.lineWidth = 60;
@@ -421,34 +448,70 @@ const goldText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#
 // Title strip above the cabinet's header (unshifted coordinates).
 function drawStrip() {
   ctx.clearRect(0, 0, VW, CH);
-  ctx.drawImage(frameArt, 0, 0);
+  ctx.drawImage(frameArt, 0, 0, VW, CH);
   const who = CHARACTERS[g.power];
   text(title(), 200, 21, 16, '#ffe9f6');
   text(`${who.name} · ${who.power}`, 800, 21, 16, '#ffe9f6');
 }
 
 function drawFrame() {
-  for (const [x, label, value] of [[110, 'SCORE', g.score], [710, `BEST · ${db.current}`.toUpperCase(), best]]) {
+  for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, `BEST · ${db.current}`.toUpperCase(), best, 0]]) {
     text(label, x + 24, 44, 13, '#9fd0ff', 'left');
-    text(value.toLocaleString(), x + 158, 63, 24, goldText(63, 24), 'right');
+    const size = 24 * (1 + 0.18 * pop);
+    if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, 63, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
+    text(value.toLocaleString(), x + 158, 63, size, goldText(63, size), 'right');
   }
   const who = CHARACTERS[g.power];
 
   // left: balls remaining
   text('BALLS', 46, 112, 14, '#ffe9a0');
-  text(g.ballsLeft, 46, 158, 30, '#8dff6a');
-  for (let i = 0; i < Math.min(g.ballsLeft, 23); i++) drawBall(ctx, 46, 620 - i * 18);
+  text(g.ballsLeft, 46, 158, 30 * (1 + 0.35 * countPop), '#8dff6a');
+  if (ballStack.length) for (const side of [-1, 1]) { // light bars that rise and fall with the stack
+    const bx = 46 + side * 13.5, top = barTop - 6, bottom = 634, pulse = 0.8 + 0.2 * Math.sin(clock * 4 + side);
+    ctx.globalCompositeOperation = 'lighter';
+    box(bx - 3.5, top, 7, bottom - top, 3.5, gradient(ctx, 0, top, 0, bottom, `rgba(140,255,110,${0.32 * pulse})`, `rgba(60,200,60,${0.18 * pulse})`));
+    box(bx - 1.3, top + 2, 2.6, bottom - top - 4, 1.3, gradient(ctx, 0, top, 0, bottom, '#eaffd8', `rgba(110,255,90,${0.9 * pulse})`, 'rgba(40,160,40,0.7)'));
+    disc(ctx, bx, top + 2, 4.5, `rgba(200,255,170,${0.55 * pulse})`);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  for (const b of ballStack) if (clock >= b.at) drawBall(ctx, 46, b.y);
+  for (const b of ballsLeaving) { // the ball just shot floats up and fades
+    ctx.globalAlpha = Math.max(0, 1 - b.t / 0.35);
+    drawBall(ctx, 46, b.y - b.t * 140);
+    ctx.globalAlpha = 1;
+  }
   shine(46);
 
   // right: fever meter fills as oranges are cleared
-  const x = VW - 46, frac = g.orangeHit / g.totalOrange;
+  const x = VW - 46;
   text('FEVER', x, 112, 14, '#ffe9a0');
-  text(`×${multiplier(g)}`, x, 158, 24, goldText(158, 24));
-  for (let i = 0; i < 25; i++) {
-    if ((i + 0.5) / 25 > frac) continue;
-    const y = 617 - i * 16.6, hue = 14 + i * 1.6;
-    box(x - 14, y, 28, 14, 5, gradient(ctx, 0, y, 0, y + 14, `hsl(${hue} 100% 75%)`, `hsl(${hue} 100% 52%)`, `hsl(${hue} 100% 32%)`));
-    box(x - 11, y + 2, 22, 3.5, 2, '#ffffff80');
+  const ms = 24 * (1 + 0.5 * multPop);
+  text(`×${multiplier(g)}`, x, 158, ms, goldText(158, ms));
+  for (let i = 0; i < 25; i++) { // each segment fills from its bottom as the meter rises through it
+    const fill = Math.max(0, Math.min(1, feverShown * 25 - i));
+    if (fill <= 0) continue;
+    const y = 617 - i * 16.6, hue = 14 + i * 1.6, h = 14 * fill, top = y + 14 - h;
+    // A rounded capsule, shaded like a coin seen edge-on: bright rim on top, darker sides, glint.
+    box(x - 14, top, 28, h, h / 2, `hsl(${hue} 90% 22%)`);
+    box(x - 13, top + 0.8, 26, Math.max(0, h - 1.6), Math.max(0, h / 2 - 0.8), gradient(ctx, 0, y, 0, y + 14, `hsl(${hue} 100% 80%)`, `hsl(${hue} 100% 56%)`, `hsl(${hue} 100% 40%)`, `hsl(${hue} 95% 28%)`));
+    if (h > 5) {
+      box(x - 13, top + 0.8, 26, h - 1.6, h / 2 - 0.8, gradient(ctx, x - 13, 0, x + 13, 0, '#0000004a', '#00000000', '#00000000', '#0000004a'));
+      oval(ctx, x - 1, top + h * 0.3, 9, h * 0.14, '#ffffffa0');
+      disc(ctx, x - 7, top + h * 0.32, 1.1, '#ffffff');
+    }
+    const flash = feverLit[i] === undefined ? 0 : 1 - (clock - feverLit[i]) / 0.45;
+    if (flash > 0) { // just filled: a white flash that swells and fades
+      ctx.globalCompositeOperation = 'lighter';
+      box(x - 14 - 4 * flash, y - 3 * flash, 28 + 8 * flash, 14 + 6 * flash, 6, `rgba(255,250,220,${0.75 * flash})`);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  if (feverShown > 0 && feverShown < 1) { // glow riding the top of the fill
+    const ty = 631 - feverShown * 415, pulse = 0.6 + 0.4 * Math.sin(clock * 7);
+    ctx.globalCompositeOperation = 'lighter';
+    oval(ctx, x, ty, 20, 5, `rgba(255,200,120,${0.35 * pulse})`);
+    oval(ctx, x, ty, 12, 2.4, `rgba(255,255,230,${0.7 * pulse})`);
+    ctx.globalCompositeOperation = 'source-over';
   }
   for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']]) {
     box(x - 17, 638 - at * 415, 34, 2, 1, '#ffe9a088');
@@ -485,8 +548,8 @@ function banner(str, x, y, r) {
 
 function drawLauncher() {
   const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
-  ctx.save(); // cannon: tapered brass barrel, two bands, flared muzzle
-  ctx.translate(x, y - 20);
+  ctx.save(); // cannon: tapered brass barrel, two bands, flared muzzle; turns about LAUNCHER
+  ctx.translate(x, y);
   ctx.rotate(-angle);
   const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#3a2008', '#b8862c', '#fff4c8', '#f0c25a', '#8a5614', '#2a1606', ...extra);
   path(ctx, '#1b0f06', () => { ctx.moveTo(-17, -2); ctx.lineTo(17, -2); ctx.lineTo(13.5, 50); ctx.lineTo(-13.5, 50); ctx.closePath(); });
@@ -512,7 +575,13 @@ function drawLauncher() {
     oval(ctx, px, py, 16, 9, radial(ctx, px, py, 16, '#fff6c8', i % 2 ? '#ffb02e' : '#ffd84a', '#c96a08'), a);
   }
   badge(x, 58, 40);
-  drawCharacter(ctx, g.power, x, 62, 34, Math.sin(angle), clock);
+  ctx.save(); // the character lives inside the bubble
+  ctx.beginPath();
+  ctx.arc(x, 58, 40, 0, 7);
+  ctx.clip();
+  drawCharacter(ctx, g.power, x, 63, 29, Math.sin(angle), clock);
+  ctx.restore();
+  badgeGlass(x, 58, 40);
   banner(CHARACTERS[g.power].power.toUpperCase(), x, 58, 48);
 }
 
@@ -523,7 +592,16 @@ function drawField() {
   ctx.rect(0, 0, W, H);
   ctx.clip();
   if (shake > 0.1) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-  ctx.drawImage(scenery, 0, 0);
+  ctx.drawImage(scenery, 0, 0, W, H);
+  if (!calm.matches) { // drifting light motes
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of motes) {
+      const a = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(clock * m.tw + m.ph)), mx = m.x + Math.sin(clock * 0.6 + m.ph) * m.sway;
+      disc(ctx, mx, m.y, m.r * 3, `rgba(255,240,200,${a * 0.35})`);
+      disc(ctx, mx, m.y, m.r, `rgba(255,250,230,${a})`);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
 
   if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
     const wise = g.guide > 0, { pts, bounces } = predictPath(g, angle, wise ? 3 : 1);
@@ -593,7 +671,7 @@ function drawField() {
 
   drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
 
-  ctx.drawImage(fieldShade, 0, 0);
+  ctx.drawImage(fieldShade, 0, 0, W, H);
   ctx.globalCompositeOperation = 'lighter';
   for (const s of sparks) {
     const k = 1 - s.age / 0.8;
@@ -694,6 +772,17 @@ function drawSpinner(s) {
   text(title, cx, cy - R - 48, 30, done && !s.win ? gradient(ctx, 0, cy - R - 63, 0, cy - R - 33, '#ffd0c0', '#ff4a2a', '#8a0a0a') : goldText(cy - R - 48, 30));
 }
 
+// Drawn last, over the board: a shot's total flies from the board into the score plate.
+function drawFlyers() {
+  for (const f of flyers) {
+    const k = Math.min(f.t / 0.75, 1), e = k * k * (3 - 2 * k), fx = FX + W / 2 + (230 - FX - W / 2) * e, fy = FY + 300 + (63 - FY - 300) * e - Math.sin(k * Math.PI) * 60;
+    const size = 40 - 22 * e;
+    ctx.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
+    text(`+${f.points.toLocaleString()}`, fx, fy, size, goldText(fy, size));
+    ctx.globalAlpha = 1;
+  }
+}
+
 function scaled(x, y, s, draw) {
   if (s === 1) return draw();
   ctx.save();
@@ -704,8 +793,53 @@ function scaled(x, y, s, draw) {
   ctx.restore();
 }
 
+function animateGauges(dt) {
+  const frac = g.orangeHit / g.totalOrange, was = feverShown;
+  feverShown += (frac - feverShown) * Math.min(1, dt * 4);
+  if (Math.abs(frac - feverShown) < 1e-4) feverShown = frac;
+  for (let i = 0; i < 25; i++) {
+    if (was * 25 < i + 1 && feverShown * 25 >= i + 1) feverLit[i] = clock;
+    if (feverShown * 25 < i + 1) feverLit[i] = undefined;
+  }
+  const m = multiplier(g);
+  if (m > lastMult) multPop = 1;
+  lastMult = m;
+  multPop = Math.max(0, multPop - dt * 2.5);
+  if (lastCount !== null && g.ballsLeft !== lastCount) countPop = 1;
+  lastCount = g.ballsLeft;
+  countPop = Math.max(0, countPop - dt * 3);
+  // Ball column: extra balls drop in from the top (one after another), a used one leaves from the top.
+  const want = Math.min(g.ballsLeft, 23);
+  while (ballStack.length > want) ballsLeaving.push({ y: ballStack.pop().y, t: 0 });
+  for (let n = 0; ballStack.length < want; n++) ballStack.push({ y: 200, vy: 0, at: clock + n * 0.08 });
+  ballStack.forEach((b, i) => {
+    if (clock < b.at) return;
+    const rest = 620 - i * 18;
+    b.vy += 2400 * dt;
+    b.y += b.vy * dt;
+    if (b.y >= rest) { b.y = rest; b.vy = Math.abs(b.vy) > 60 ? -b.vy * 0.35 : 0; }
+  });
+  for (const b of ballsLeaving) b.t += dt;
+  ballsLeaving = ballsLeaving.filter(b => b.t < 0.35);
+  const shown = ballStack.filter(b => clock >= b.at), target = shown.length ? Math.min(...shown.map(b => b.y)) - 8 : 640;
+  barTop += (target - barTop) * Math.min(1, dt * 12);
+  // Score: a shot's total flies up, then the plate counts up to it.
+  if (g.score > lastScore) flyers.push({ points: g.score - lastScore, t: 0, from: lastScore });
+  lastScore = g.score;
+  for (const f of flyers) f.t += dt;
+  const landed = flyers.filter(f => f.t >= 0.75);
+  if (landed.length) scorePop = 1;
+  flyers = flyers.filter(f => f.t < 0.75);
+  const goal = g.score - flyers.reduce((n, f) => n + f.points, 0);
+  if (shownScore < goal) shownScore = Math.min(goal, shownScore + Math.max(20, (goal - shownScore) * dt * 6));
+  else shownScore = goal;
+  scorePop = Math.max(0, scorePop - dt * 2);
+  for (const m of motes) { m.y += m.vy * dt; if (m.y < -10) { m.y = H + 10; m.x = Math.random() * W; } }
+}
+
 function animate(dt) {
   clock += dt;
+  animateGauges(dt);
   shake *= Math.exp(-dt * 12);
   for (const r of rings) r.age += dt;
   rings = rings.filter(r => r.age < 0.35);
@@ -737,9 +871,10 @@ let last = performance.now(), pending = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 1 / 30); // after a hitch the game slows for a frame instead of jumping ahead
   last = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (!g) { // waiting for the server
     ctx.clearRect(0, 0, VW, CH);
-    ctx.drawImage(frameArt, 0, 0);
+    ctx.drawImage(frameArt, 0, 0, VW, CH);
     text(loadMsg, VW / 2, CH / 2, 30);
     return requestAnimationFrame(frame);
   }
@@ -766,6 +901,7 @@ function frame(now) {
   drawFrame();
   drawField();
   drawLauncher();
+  drawFlyers();
   ctx.restore();
   announce();
   if (!ended && (g.state === 'won' || g.state === 'lost')) finish();

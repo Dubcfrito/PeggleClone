@@ -128,6 +128,7 @@ function pegSprite(type, lit, p) {
   c.translate(size / 2, size / 2);
   const fill = (inset, f) => { pegOutline(c, curve, round, inset); c.fillStyle = f; c.fill(); };
   const clipTo = inset => { pegOutline(c, curve, round, inset); c.clip(); };
+  const border = () => { pegOutline(c, curve, round, 2); c.strokeStyle = lit ? '#ffffff' : '#ffffffe6'; c.lineWidth = 2.3; c.stroke(); };
   if (type === 'shadow') {
     c.shadowColor = '#000b';
     c.shadowBlur = 4 * SPRITE_SCALE;
@@ -155,7 +156,8 @@ function pegSprite(type, lit, p) {
     c.fillRect(-PEG_R, 0, PEG_R * 2, PEG_R);
     c.restore();
     if (lit) disc(c, 0, 0, PEG_R * 0.55, radial(c, 0, 0, PEG_R * 0.55, '#ffffffee', '#ffffff55', '#ffffff00')); // white-hot core
-    oval(c, -3, -4.2, 3.6, 2.2, '#ffffffee', -0.6); // specular
+    border();
+    oval(c, -2.6, -3.6, 3.4, 2, '#ffffffee', -0.6); // specular
     disc(c, 3.6, 3.2, 0.9, '#ffffff99');
     if (type === 'orange') { c.strokeStyle = lit ? '#fff8' : light + 'aa'; c.lineWidth = 1.1; c.beginPath(); c.arc(0, 0.4, 3.4, 0, 7); c.stroke(); }
     return s;
@@ -173,12 +175,21 @@ function pegSprite(type, lit, p) {
     else { const R = 1 / curve; c.arc(0, R, Math.abs(R - y), 0, 7); }
     c.stroke();
   };
-  edge(-BRICK_R + 1.6, lit ? '#ffffffee' : light + 'dd', 1.6);
-  edge(BRICK_R - 1.4, '#00000055', 1.4);
-  c.fillStyle = gradient(c, 0, -BRICK_R, 0, 1, '#ffffff70', '#ffffff00'); // sheen
-  c.fillRect(-BRICK_HALF - 4, -BRICK_R - 6, 2 * BRICK_HALF + 8, BRICK_R + 7);
+  edge(BRICK_R - 2.2, '#00000050', 1.4);
+  c.fillStyle = gradient(c, 0, -BRICK_R, 0, 2, '#ffffff55', '#ffffff00'); // soft shimmer on the upper half
+  c.fillRect(-BRICK_HALF - 4, -BRICK_R - 6, 2 * BRICK_HALF + 8, BRICK_R + 8);
+  // A bar of shine along the top: a glossy strip just inside the border, fading at both ends.
+  const bar = c.createLinearGradient(-BRICK_HALF, 0, BRICK_HALF, 0);
+  bar.addColorStop(0, '#ffffff00'); bar.addColorStop(0.12, '#ffffffee'); bar.addColorStop(0.88, '#ffffffcc'); bar.addColorStop(1, '#ffffff00');
+  c.strokeStyle = bar;
+  c.lineWidth = 2.2;
+  c.lineCap = 'round';
+  c.beginPath();
+  if (!curve) { c.moveTo(-BRICK_HALF + 4, -BRICK_R + 3.6); c.lineTo(BRICK_HALF - 4, -BRICK_R + 3.6); }
+  else { const R = 1 / curve, mid = R > 0 ? -Math.PI / 2 : Math.PI / 2, sp = (BRICK_HALF - 4) / Math.abs(R); c.arc(0, R, Math.abs(R - (-BRICK_R + 3.6)), mid - sp, mid + sp); }
+  c.stroke();
   c.restore();
-  disc(c, -BRICK_HALF + 4.2, -BRICK_R + 3.4 + (curve ? (BRICK_HALF - 4) ** 2 * curve / 2 : 0), 1.3, '#ffffff'); // glint
+  border();
   if (type === 'orange') disc(c, 0, 0, 2.2, lit ? '#ffffffcc' : light + 'cc');
   return s;
 }

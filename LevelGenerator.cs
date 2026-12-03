@@ -232,6 +232,43 @@ public static class LevelGenerator
 
     static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 
+    // Rails: long tracks of curved bricks laid nose to tail round a circle, for the ball to ride.
+    // Points (x, y, direction, curvature) on the circle (cx, cy, R) from angle t0 up to t1.
+    const double RailSpacing = 33.5; // bricks are 32 long: a 1.5px seam, too small to snag the ball
+    static List<(double x, double y, double a, double c)> RailArc(double cx, double cy, double R, double t0, double t1)
+    {
+        var pts = new List<(double, double, double, double)>();
+        double dt = RailSpacing / R;
+        for (double t = t0 + dt / 2; t <= t1 - dt / 2 + 1e-9; t += dt)
+            pts.Add((cx + R * Math.Cos(t), cy + R * Math.Sin(t), t + Math.PI / 2, 1 / R)); // centre on the left: +1/R
+        return pts;
+    }
+    // Feature tracks (left half; Place mirrors them): 1 bowl, 2 side rails "( )", 3 chutes.
+    static readonly string[] RailNames = ["", "Bowl", "Rails", "Chutes"];
+    static List<(double x, double y, double a, double c)> Rail(Rng r, int kind)
+    {
+        switch (kind)
+        {
+            case 1: // the bottom of a huge circle, open in the middle so the ball drops out
+            {
+                double R = r.Between(300, 345), cy = 488 - R, gap = r.Between(38, 48);
+                return RailArc(W / 2, cy, R, Math.PI / 2, Math.PI).Where(p => p.x < W / 2 - gap).ToList();
+            }
+            case 2: // a "(" down the left side: the ball rides the inside and is flung back to the middle
+            {
+                double R = r.Between(140, 175), cy = r.Between(295, 315), span = r.Between(0.3, 0.4) * Math.PI;
+                return RailArc(52 + BrickR + R, cy, R, Math.PI - span, Math.PI + span);
+            }
+            default: // a quarter-pipe from the left wall that turns a falling ball sideways
+            {
+                double R = r.Between(110, 150), cy = r.Between(140, 230);
+                return RailArc(52 + BrickR + R, cy, R, Math.PI / 2, Math.PI);
+            }
+        }
+    }
+    // How far in from the sides the bands keep, and where they stop, so they leave a feature room.
+    static readonly double[] RailInset = [0, 50, 120, 150], RailBottom = [485, 410, 485, 485];
+
     // Circles covering a peg: (x, y, radius). Four circles of the brick's half-thickness run end to
     // end along a brick (straight or curved); only the square corners poke out, by under 3px.
     public static IEnumerable<(double x, double y, double r)> Samples(Peg p)
@@ -272,6 +309,10 @@ public static class LevelGenerator
     public static Level Generate(string seed, int tier = 0)
     {
         var rng = new Rng(seed);
+        // Rails arrived on 2026-12-03; dailies up to then keep the layouts players already scored on.
+        bool railsOk = !(seed.StartsWith("daily-") && string.CompareOrdinal(seed, "daily-2026-12-03") <= 0);
+        int feature = railsOk && rng.Next() < 0.5 ? 1 + rng.Int(3) : 0;
+        double inset = RailInset[feature];
         List<Peg> pegs = [];
         List<int> shapeOf = [];
         List<int> used = [];
@@ -307,6 +348,15 @@ public static class LevelGenerator
                 Add(W - x, y, angle is double v ? Math.PI - v : null, -curve); // a mirror bends the other way
             }
         }
+        void PlaceRail(List<(double x, double y, double a, double c)> rail)
+        {
+            shape++;
+            foreach (var (x, y, a, c) in rail)
+            {
+                Add(x, y, a, c);
+                Add(W - x, y, Math.PI - a, -c);
+            }
+        }
         // Tall shapes only go in tall bands, or they come out tiny.
         int Pick(bool centred, int avoid, double ry)
         {
@@ -322,8 +372,9 @@ public static class LevelGenerator
         for (int attempt = 0; attempt < 8 && best.pegs.Count < 70; attempt++)
         {
             pegs = []; shapeOf.Clear(); used = [];
+            if (feature > 0) PlaceRail(Rail(rng, feature));
             int bands = rng.Next() < 0.15 ? 4 : 2 + rng.Int(2), last = -1;
-            const double top = 135, bottom = 485, lane = 26;
+            double top = 135, bottom = RailBottom[feature], lane = 26, lo = 50 + inset;
             var weights = Enumerable.Range(0, bands).Select(_ => rng.Between(0.7, 1.3)).ToArray();
             double room = bottom - top - lane * (bands - 1), y0 = top;
             for (int b = 0; b < bands; b++)
@@ -333,20 +384,21 @@ public static class LevelGenerator
                 switch (rng.Int(3))
                 {
                     case 0: // one centred shape
-                        Place(last = Pick(true, last, ry), W / 2, cy, rng.Between(220, 340), ry, true);
+                        Place(last = Pick(true, last, ry), W / 2, cy, Math.Min(rng.Between(220, 340), W / 2 - lo), ry, true);
                         break;
                     case 1: // a mirrored pair
                     {
-                        double cx = rng.Between(150, 250), rx = Math.Min(cx - 50, W / 2 - cx - 20);
+                        double cx = inset == 0 ? rng.Between(150, 250) : lo + rng.Between(100, 200) * (W / 2 - lo) / 350;
+                        double rx = Math.Min(cx - lo, W / 2 - cx - 20);
                         Place(last = Pick(false, last, ry), cx, cy, rx, ry, false);
                         break;
                     }
                     default: // centre piece flanked by a pair
                     {
-                        double rc = Math.Min(rng.Between(60, 100), ry * 1.6), cx = rng.Between(130, 170);
+                        double rc = Math.Min(rng.Between(60, 100), ry * 1.6), cx = inset == 0 ? rng.Between(130, 170) : lo + rng.Between(80, 120) * (W / 2 - lo) / 350;
                         int k = Pick(true, last, ry);
                         Place(k, W / 2, cy, rc, ry, true);
-                        double rx = Math.Min(cx - 50, W / 2 - rc - cx - 30);
+                        double rx = Math.Min(cx - lo, W / 2 - rc - cx - 30);
                         if (rx > 35) Place(last = Pick(false, k, ry), cx, cy, rx, ry, false);
                         break;
                     }
@@ -361,7 +413,7 @@ public static class LevelGenerator
         int oranges = tier > 0 ? Math.Min(Math.Min(40, 22 + 2 * tier), pegs.Count / 2) : Math.Min(25, pegs.Count / 3);
         for (int i = 0; i < order.Length; i++)
             pegs[order[i]] = pegs[order[i]] with { Type = i < oranges ? "orange" : i < oranges + 2 ? "green" : "blue" };
-        var name = string.Join(" · ", used.Distinct().Select(k => Names[k]));
+        var name = string.Join(" · ", (feature > 0 ? [RailNames[feature]] : Array.Empty<string>()).Concat(used.Distinct().Select(k => Names[k])));
         return new Level(seed, name, Powers[rng.Int(Powers.Length)], 10, pegs);
     }
 
@@ -369,12 +421,13 @@ public static class LevelGenerator
     {
         var tiers = new[] { 0, 5, 30 };
         var used = new HashSet<string>();
-        int curved = 0;
+        int curved = 0, railed = 0;
         for (int i = 0; i < 300; i++)
         {
             var lv = Generate("seed" + i, tiers[i % 3]);
             used.Add(lv.Power);
             curved += lv.Pegs.Count(p => p.C != null);
+            railed += RailNames.Skip(1).Any(n => lv.Name.StartsWith(n + " ·") || lv.Name == n) ? 1 : 0;
             if (lv.Pegs.Count < 45) throw new Exception($"seed{i}: only {lv.Pegs.Count} pegs");
             if (lv.Pegs.Count(p => p.Type == "orange") < 15) throw new Exception($"seed{i}: too few orange");
             if (lv.Pegs.Count(p => p.Type == "green") != 2) throw new Exception($"seed{i}: green count");
@@ -387,6 +440,7 @@ public static class LevelGenerator
                 throw new Exception($"seed{i}: not deterministic");
         }
         if (used.Count != Powers.Length) throw new Exception("some character never chosen");
+        if (railed < 90 || railed > 210) throw new Exception($"{railed} of 300 levels have rails");
         if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
         Console.WriteLine("selftest ok");
     }

@@ -8,7 +8,12 @@ const BRICK_R = 7, BRICK_HALF = 16;
 // Only soft touches are damped harder, so a resting ball still settles.
 const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.68, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
 const FRICTION = 0.06, MAX_BOUNCE_SPEED = 620;
-const LAUNCHER = { x: W / 2, y: 24 };
+// Curved bricks are rails: they soak up most of a hit and have no grip, so the ball settles onto the curve and glides along it.
+const RAIL_BOUNCE = 0.4;
+// The cannon turns about LAUNCHER; the ball leaves the end of its barrel, MUZZLE further along it,
+// so the shot, the aim guide and the drawn barrel all share one axis.
+const LAUNCHER = { x: W / 2, y: 4 }, MUZZLE = 56;
+const launchPoint = angle => [LAUNCHER.x + Math.sin(angle) * MUZZLE, LAUNCHER.y + Math.cos(angle) * MUZZLE];
 // The bucket: gentle ramps either side of the opening, down to the floor. Each ramp is a
 // capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
 const BUCKET_Y = 580, RAMP_W = 52, RAMP_H = 20, RAMP_R = 4;
@@ -75,7 +80,7 @@ const launchVelocity = angle => [Math.sin(angle) * LAUNCH_SPEED, Math.cos(angle)
 
 function shoot(g, angle) {
   if (g.state !== 'aim') return false;
-  const ball = newBall(LAUNCHER.x, LAUNCHER.y, ...launchVelocity(angle));
+  const ball = newBall(...launchPoint(angle), ...launchVelocity(angle));
   ball.fire = g.fire;
   g.fire = false;
   if (g.guide) g.guide--;
@@ -135,7 +140,7 @@ function moveBall(ball, pegs, dt, onPeg) {
     let moved = false;
     for (const p of near) {
       const [cx, cy, r, inside] = contact(p, ball);
-      if (collide(ball, cx, cy, r, !ball.fire, inside)) {
+      if (collide(ball, cx, cy, r, !ball.fire, inside, !!p.c)) {
         touched = moved = true;
         if (onPeg) onPeg(p);
       }
@@ -180,7 +185,7 @@ function contact(p, ball) {
 
 // The ball against the point (cx, cy) of radius r; bounces it when solid. inside = the ball's
 // centre is already within the shape, so it is pushed out through that point, not away from it.
-function collide(ball, cx, cy, r, solid = true, inside = false) {
+function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
   const min = BALL_R + r, dx = ball.x - cx, dy = ball.y - cy, d2 = dx * dx + dy * dy;
   if (!inside && d2 >= min * min) return false;
   if (!solid) return true;
@@ -190,8 +195,8 @@ function collide(ball, cx, cy, r, solid = true, inside = false) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    const hard = vn < -SOFT_SPEED, e = hard ? BOUNCE : SOFT_BOUNCE;
-    if (hard) { // grip: shave a little off the sliding (tangential) part
+    const hard = vn < -SOFT_SPEED, e = !hard ? SOFT_BOUNCE : rail ? RAIL_BOUNCE : BOUNCE;
+    if (hard && !rail) { // grip: shave a little off the sliding (tangential) part
       const vt = ball.vx * -ny + ball.vy * nx;
       ball.vx -= FRICTION * vt * -ny;
       ball.vy -= FRICTION * vt * nx;
@@ -229,7 +234,7 @@ function collideBucket(g, ball) {
 // the moving bucket), without lighting anything. Returns every step's position and the indices
 // where it bounced; stops a little after the last bounce asked for.
 function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
-  const ball = newBall(LAUNCHER.x, LAUNCHER.y, ...launchVelocity(angle));
+  const ball = newBall(...launchPoint(angle), ...launchVelocity(angle));
   ball.fire = g.fire;
   const sim = { time: g.time, wide: g.wide }, pts = [], bounces = [];
   let cooling = 0, tail = Infinity;
