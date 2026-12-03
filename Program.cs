@@ -18,7 +18,23 @@ var store = new ScoreStore(Path.Combine(builder.Configuration["DataDir"] ?? "dat
 var app = builder.Build();
 
 app.UseRateLimiter();
-app.UseDefaultFiles();
+// The page is served with each script's URL stamped with a hash of its contents (game.js?v=...).
+// Cloudflare's edge tells browsers to keep .js for hours whatever this app says, so without a new
+// URL per deploy, players keep running the old scripts.
+var webRoot = app.Environment.WebRootPath;
+var page = Regex.Replace(File.ReadAllText(Path.Combine(webRoot, "index.html")), @"src=""(\w+\.js)""", m =>
+{
+    var file = m.Groups[1].Value;
+    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(webRoot, file))))[..12];
+    return $"src=\"{file}?v={hash.ToLowerInvariant()}\"";
+});
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path != "/" && ctx.Request.Path != "/index.html") { await next(); return; }
+    ctx.Response.ContentType = "text/html; charset=utf-8";
+    ctx.Response.Headers.CacheControl = "no-cache";
+    await ctx.Response.WriteAsync(page);
+});
 app.UseStaticFiles(new StaticFileOptions
 {
     // no-cache: browsers revalidate, so a deploy reaches players at once.
