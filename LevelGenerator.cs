@@ -33,12 +33,17 @@ public static class LevelGenerator
     public const int W = 800, PegR = 10, BrickR = 7, BrickHalf = 16, BallR = 8;
     const double MaxCurve = 1 / 24.0, MinCurve = 1 / 400.0;
     static readonly string[] Names = ["Ring", "Wave", "Slope", "Grid", "Arc", "Spiral", "Zigzag", "Posts", "Heart", "Diamond", "Chevron", "Sunburst", "Halo", "Rows",
-        "Flower", "Star", "Moon", "Mushroom", "Butterfly", "Cloud", "Pine"];
-    const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13, Flower = 14, Star = 15, Moon = 16, Mushroom = 17, Butterfly = 18, Cloud = 19, Pine = 20;
+        "Flower", "Star", "Moon", "Mushroom", "Butterfly", "Cloud", "Pine", "Hourglass", "Infinity", "Fish", "Crown", "Smile"];
+    const int Grid = 3, Posts = 7, Heart = 8, Sunburst = 11, Halo = 12, Rows = 13, Flower = 14, Star = 15, Moon = 16, Mushroom = 17, Butterfly = 18, Cloud = 19, Pine = 20,
+        Hourglass = 21, Infinity = 22, Fish = 23, Crown = 24, Smile = 25;
+    // Shapes 21+ arrived after daily-2026-12-05; dailies up to then draw from the first 21 only, so their boards never change.
+    const int OldKinds = 21;
+    const string LastOldDaily = "daily-2026-12-05";
     // Shapes that only read well with room to be big, and shapes that need the board's centre line.
-    static bool Tall(int k) => k is 0 or 5 or Heart or 9 or Sunburst or Halo or Flower or Star or Moon or Mushroom or Butterfly or Pine;
-    static bool CentreOnly(int k) => k is Heart or Butterfly;
-    static readonly int[] TallKinds = Enumerable.Range(0, 21).Where(Tall).ToArray();
+    static bool Tall(int k) => k is 0 or 5 or Heart or 9 or Sunburst or Halo or Flower or Star or Moon or Mushroom or Butterfly or Pine
+        or Hourglass or Fish or Crown or Smile;
+    static bool CentreOnly(int k) => k is Heart or Butterfly or Smile;
+    static bool PairOnly(int k) => k is Fish; // faces one way, so it only reads as a mirrored pair
 
     // Evenly spaced points along any parametric curve f(t), t from t0 to t1.
     static IEnumerable<(double x, double y, double? a)> Curve(Func<double, (double x, double y)> f, double t0, double t1)
@@ -216,6 +221,30 @@ public static class LevelGenerator
                 }
                 return pts.Concat(Along((cx, cy + R * 0.55), (cx, cy + R)).Select(p => (p.x, p.y, (double?)Math.PI / 2)));
             }
+            case Hourglass:
+            {
+                double w = Math.Min(rx, R * 1.1);
+                return Along((cx - w, cy - R), (cx + w, cy - R), (cx + w * 0.12, cy), (cx + w, cy + R), (cx - w, cy + R), (cx - w * 0.12, cy), (cx - w, cy - R));
+            }
+            case Infinity: // a lemniscate lying on its side
+                return Curve(t => { double d = 1 + Math.Sin(t) * Math.Sin(t); return (cx + rx * Math.Cos(t) / d, cy + ry * 2.4 * Math.Sin(t) * Math.Cos(t) / d); }, 0, 2 * Math.PI);
+            case Fish: // body, forked tail and an eye, swimming toward the board's centre line
+            {
+                double d = cx < W / 2 ? 1 : -1, ex = Math.Min(rx * 0.62, R * 1.4), ey = R * 0.62, bx = cx + d * rx * 0.18, tx = bx - d * ex;
+                return Ellipse(bx, cy, ex, ey, 0, 2 * Math.PI)
+                    .Concat(Along((tx, cy), (tx - d * R * 0.65, cy - R * 0.6), (tx - d * R * 0.65, cy + R * 0.6), (tx, cy)))
+                    .Append((bx + d * ex * 0.5, cy - ey * 0.25, (double?)null));
+            }
+            case Crown: // three points over a band
+            {
+                double w = Math.Min(rx, R * 1.2), b = cy + R * 0.6;
+                return Along((cx - w, b), (cx - w, cy - R * 0.4), (cx - w * 0.5, cy + R * 0.05), (cx, cy - R * 0.85),
+                    (cx + w * 0.5, cy + R * 0.05), (cx + w, cy - R * 0.4), (cx + w, b), (cx - w, b));
+            }
+            case Smile: // a face: ring, two eyes, a grin
+                return Ellipse(cx, cy, R, R, 0, 2 * Math.PI)
+                    .Concat(new[] { (cx - R * 0.36, cy - R * 0.28, (double?)null), (cx + R * 0.36, cy - R * 0.28, (double?)null) })
+                    .Concat(Ellipse(cx, cy + R * 0.02, R * 0.56, R * 0.48, 0.15 * Math.PI, 0.85 * Math.PI));
             default: // rows: two or three staggered rows of flat bricks
             {
                 int rows = ry < 40 ? 2 : 3;
@@ -312,6 +341,8 @@ public static class LevelGenerator
         // Rails arrived on 2026-12-03; dailies up to then keep the layouts players already scored on.
         bool railsOk = !(seed.StartsWith("daily-") && string.CompareOrdinal(seed, "daily-2026-12-03") <= 0);
         int feature = railsOk && rng.Next() < 0.5 ? 1 + rng.Int(3) : 0;
+        int kinds = seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastOldDaily) <= 0 ? OldKinds : Names.Length;
+        var tallKinds = Enumerable.Range(0, kinds).Where(Tall).ToArray();
         double inset = RailInset[feature];
         List<Peg> pegs = [];
         List<int> shapeOf = [];
@@ -362,8 +393,8 @@ public static class LevelGenerator
         {
             while (true)
             {
-                int k = ry >= 42 && rng.Next() < 0.6 ? TallKinds[rng.Int(TallKinds.Length)] : rng.Int(Names.Length); // tall bands favour pictures
-                if (k != avoid && (centred || !CentreOnly(k)) && (!Tall(k) || ry >= 42)) return k;
+                int k = ry >= 42 && rng.Next() < 0.6 ? tallKinds[rng.Int(tallKinds.Length)] : rng.Int(kinds); // tall bands favour pictures
+                if (k != avoid && (centred ? !PairOnly(k) : !CentreOnly(k)) && (!Tall(k) || ry >= 42)) return k;
             }
         }
 
@@ -440,6 +471,8 @@ public static class LevelGenerator
                 throw new Exception($"seed{i}: not deterministic");
         }
         if (used.Count != Powers.Length) throw new Exception("some character never chosen");
+        var names = Enumerable.Range(0, 300).SelectMany(i => Generate("shape" + i).Name.Split(" · ")).ToHashSet();
+        foreach (var n in Names.Skip(OldKinds)) if (!names.Contains(n)) throw new Exception($"shape {n} never placed");
         if (railed < 90 || railed > 210) throw new Exception($"{railed} of 300 levels have rails");
         if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
         Console.WriteLine("selftest ok");

@@ -27,6 +27,10 @@ so the "Share score" button can copy to the clipboard.
   Editing `LevelGenerator.cs` or the physics in `wwwroot/game.js` changes daily boards, so deploy such changes between days.
 - Scores are posted by the browser and are not verified; the server only validates names, boards and ranges,
   and rate-limits posting (30 per minute per client).
+- Scoring follows Peggle: peg points (10 / 100 / 500, times x1-x10 as oranges fall; 1,000 / 10,000 in fever), shot = style + pegs hit x peg points,
+  free balls at 25k / 75k / 125k in one shot, fever holes 10k / 50k / 100k / 50k / 10k (100k each if every peg is lit), 10,000 per unused ball.
+  Style shots and their values are in `STYLES` in `wwwroot/game.js`.
+- Level shapes 21+ (Hourglass, Infinity, Fish, Crown, Smile) only appear in dailies after 2026-12-05, so earlier daily boards never change.
 - Players are just names kept in each browser; anyone can use any name.
 - Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots may not play out identically across devices.
 - Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `6.jpg`; missing ones fall back to drawn scenery.

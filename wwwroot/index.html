@@ -34,6 +34,9 @@
   dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
                background: #0006; box-shadow: inset 0 2px 6px #000a; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
+  #rank { font-size: 22px; font-weight: 700; letter-spacing: .08em; color: #fff8e0; text-shadow: 0 2px 0 #2a1204, 0 0 14px #ffb02e99; }
+  #breakdown { margin: 6px auto 8px; font-size: 14px; }
+  #breakdown li:last-child { color: #ffe14d; font-weight: 700; }
   dialog h3 { margin: 10px 0 4px; font-size: 16px; color: #ffe9a0; }
   dialog ol, dialog ul { list-style: none; margin: 0; padding: 0; text-align: left; min-width: 280px; }
   dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; border-radius: 8px; }
@@ -87,7 +90,9 @@
 
 <dialog id="end">
   <h2 id="endTitle"></h2>
+  <div id="rank"></div>
   <canvas id="hero" width="120" height="120" style="width:120px;height:120px;box-shadow:none;cursor:default" aria-hidden="true"></canvas>
+  <ul id="breakdown"></ul>
   <pre id="shareBox"></pre>
   <p id="best"></p>
   <button id="share">Share score</button>
@@ -138,6 +143,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // Side gauges ease toward the game's numbers instead of jumping: fever fill, ball column, count pops.
 let feverShown = 0, feverLit = [], ballStack = [], ballsLeaving = [], lastMult = 1, multPop = 0, lastCount = null, countPop = 0;
 let barTop = 640, shownScore = 0, lastScore = 0, scorePop = 0, flyers = [];
+// The angle the guide was last drawn at: a shot always goes exactly where the guide showed.
+let shownAngle = 0;
+// Close-up on the last orange peg: camera (zoom, centre), how long it holds, the ball it follows.
+let cam = { z: 1, x: W / 2, y: H / 2 }, closeUntil = -1, focusUntil = -1, focusAt = null, closeBall = null, closePeg = null, timeScale = 1;
+// Explosions, style-shot banners, flashes on the fever holes.
+let booms = [], banners = [], holeFlash = [];
 // Floating light motes drifting up through the board.
 const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 1.8,
   vy: -(6 + Math.random() * 14), sway: 6 + Math.random() * 12, ph: Math.random() * 7, tw: 1 + Math.random() * 2 }));
@@ -214,6 +225,8 @@ async function start() {
   litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap();
   feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
   barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
+  shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
+  booms = []; banners = []; holeFlash = [];
   best = 0;
   api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
@@ -238,10 +251,15 @@ async function finish() {
   const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}`;
   shareMessage = shareText(g, `${title()} (${db.current})`, url);
   $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
+  const r = rank(g), n = x => x.toLocaleString();
+  $('rank').textContent = g.state === 'won' ? `${r.icon} ${r.name.toUpperCase()} ${r.icon}` : '';
+  const shots = g.shots.reduce((t, s) => t + s.points - s.hole, 0), hole = g.shots.reduce((t, s) => t + s.hole, 0);
+  rows($('breakdown'), [[`Shot points (${g.shots.length} shot${g.shots.length === 1 ? '' : 's'})`, n(shots)], hole && ['Fever hole', n(hole)],
+    g.bonus && [`Unused balls ×${g.ballsLeft}`, n(g.bonus)], ['Total', n(g.score)]].filter(Boolean));
   $('shareBox').textContent = shareMessage;
-  const rank = standing ? standing.level.findIndex(r => r.player === db.current) + 1 : 0;
+  const place = standing ? standing.level.findIndex(r => r.player === db.current) + 1 : 0;
   $('best').textContent = standing
-    ? `${db.current}'s best here: ${myBest(standing.level).toLocaleString()} (rank ${rank} of ${standing.level.length})`
+    ? `${db.current}'s best here: ${myBest(standing.level).toLocaleString()} (rank ${place} of ${standing.level.length})`
     : 'Score not saved: server unreachable';
   $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'Random level';
   $('share').textContent = 'Share score';
@@ -294,33 +312,59 @@ canvas.onpointermove = e => {
   if (touch.moved) angle = clamp(touch.from + (e.clientX - touch.x) * 0.005); // per screen pixel, so fine aim is easy on any size
 };
 canvas.onpointerup = e => {
-  if (e.pointerType === 'mouse') { if (e.button === 0) { aim(e); shoot(g, angle); } return; }
-  if (touch && e.pointerId === touch.id && !touch.moved && performance.now() - touch.t < 450) shoot(g, angle);
+  if (e.pointerType === 'mouse') { if (e.button === 0) shoot(g, shownAngle); return; }
+  if (touch && e.pointerId === touch.id && !touch.moved && performance.now() - touch.t < 450) shoot(g, shownAngle);
   touch = null;
 };
 canvas.onpointercancel = () => { touch = null; };
 // Phones: a short buzz for the big moments.
-const BUZZ = { bucket: [30, 40, 30], power: 25, fever: [80, 60, 120], spinwin: [40, 60, 40, 60, 80], spinlose: 160, won: [60, 80, 160] };
+const BUZZ = { bucket: [30, 40, 30], freeball: [30, 40, 30], hole: [60, 40, 200], power: 25, fever: [80, 60, 120], spinwin: [40, 60, 40, 60, 80], spinlose: 160, won: [60, 80, 160] };
 const buzz = type => { if (touched && BUZZ[type] && navigator.vibrate) try { navigator.vibrate(BUZZ[type]); } catch {} };
 canvas.onkeydown = e => {
   const turn = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (turn) angle = clamp(angle + turn * (e.shiftKey ? 0.005 : 0.03));
-  else if (e.key === ' ') { unlockAudio(); shoot(g, angle); }
+  else if (e.key === ' ') { unlockAudio(); shoot(g, shownAngle); }
   else return;
   e.preventDefault();
 };
+
+const zoomed = () => clock < closeUntil || clock < focusUntil;
+// A big explosion: flash, shock ring and a spray of embers. s scales it.
+function explode(x, y, s = 1) {
+  booms.push({ x, y, s, age: 0 });
+  for (let i = 0; i < 26 * s; i++) {
+    const a = Math.random() * 7, v = 80 + Math.random() * 320 * s;
+    sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, color: `hsl(${10 + Math.random() * 45} 100% ${60 + Math.random() * 30}%)` });
+  }
+  if (!calm.matches) shake = Math.max(shake, 7 * s);
+}
+const banner2 = (text, sub, color) => banners.push({ text, sub, color, age: 0, slot: banners.length });
 
 function handleEvents() {
   for (const e of g.events.splice(0)) {
     SOUNDS[e.type]?.(e);
     buzz(e.type);
+    if (e.type === 'touch' && zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); }
+    if (e.type === 'hit' && e.last) { // the last orange peg: the biggest bang, and the camera lingers on it
+      explode(e.x, e.y, 2.4);
+      SOUNDS.boom({ big: true });
+      focusUntil = clock + 1.1;
+      focusAt = { x: e.x, y: e.y };
+    }
+    if (e.type === 'style') banner2(e.name.toUpperCase(), `+${e.points.toLocaleString()}`, '#ffe14d');
+    if (e.type === 'freeball') banner2('FREE BALL!', '25k · 75k · 125k shot', '#8dff6a');
+    if (e.type === 'hole') {
+      explode(e.x, H - 24, 1.8);
+      holeFlash[e.hole] = clock;
+      banner2(e.clear ? 'CLEAN SWEEP!' : 'FEVER HOLE', `+${e.points.toLocaleString()}`, e.points >= 100000 ? '#ffd84a' : '#ff9fe0');
+    }
     if (e.type === 'hit') {
       popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
       rings.push({ x: e.x, y: e.y, age: 0, color: PEG_COLORS[e.peg][0] });
       const peg = g.pegs.find(p => p.x === e.x && p.y === e.y);
       if (peg) litAt.set(peg, clock);
     }
-    if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9, spinlose: 7 }[e.type] || 0);
+    if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9, spinlose: 7, hole: 10, freeball: 3 }[e.type] || 0);
     if (['hit', 'power', 'bucket', 'fever', 'spinwin'].includes(e.type)) {
       const n = e.type === 'hit' ? 5 : 30;
       for (let i = 0; i < n; i++) {
@@ -577,7 +621,9 @@ function drawFrame() {
   // status line under the board
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
     g.wide && 'Big Basket'].filter(Boolean).join(' · ');
-  text(effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, '#ffe9f6');
+  const n = x => x.toLocaleString();
+  const shot = g.state === 'flying' && g.shotHits ? `${g.fever ? 'Fever  ' : ''}${n(g.seg.points)} × ${g.seg.hits} = ${n(g.seg.points * g.seg.hits + g.seg.style)}` : '';
+  text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#ffe9f6');
 }
 
 // Power name on a ribbon curved over the top of the character medallion.
@@ -646,6 +692,13 @@ function drawField() {
   ctx.rect(0, 0, W, H);
   ctx.clip();
   if (shake > 0.1) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  ctx.save(); // the world, seen through the camera
+  if (cam.z > 1.001) {
+    const hw = W / (2 * cam.z), hh = H / (2 * cam.z);
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(cam.z, cam.z);
+    ctx.translate(-Math.max(hw, Math.min(W - hw, cam.x)), -Math.max(hh, Math.min(H - hh, cam.y)));
+  }
   ctx.drawImage(scenery, 0, 0, W, H);
   if (!calm.matches) { // drifting light motes
     ctx.globalCompositeOperation = 'lighter';
@@ -656,9 +709,11 @@ function drawField() {
     }
     ctx.globalCompositeOperation = 'source-over';
   }
+  if (g.fever) drawHoles(false);
 
   if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
-    const wise = g.guide > 0, { pts, bounces } = predictPath(g, angle, wise ? 3 : 1);
+    shownAngle = angle;
+    const wise = g.guide > 0, { pts, bounces } = predictPath(g, shownAngle, wise ? 3 : 1);
     // Glowing dots evenly spaced by distance (so the path never cuts a corner), marching outward.
     const gap = wise ? 12 : 15;
     let along = 0, next = gap - (clock * 40) % gap;
@@ -682,6 +737,7 @@ function drawField() {
       ctx.stroke();
     }
   }
+
 
   ctx.globalCompositeOperation = 'lighter'; // lit pegs glow and breathe
   for (const p of g.pegs) if (p.hit)
@@ -707,7 +763,15 @@ function drawField() {
     ctx.stroke();
   }
 
-  drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false);
+  // The bucket; in fever it sinks away as the holes rise.
+  const sink = g.fever ? Math.min(1, g.feverT / 0.4) : 0;
+  if (sink < 1) {
+    ctx.save();
+    ctx.globalAlpha = 1 - sink;
+    ctx.translate(0, sink * 70);
+    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false);
+    ctx.restore();
+  }
 
   for (const b of g.balls) { // motion trail
     const t = trails.get(b) || [];
@@ -723,9 +787,27 @@ function drawField() {
     drawBall(ctx, b.x, b.y, b.fire);
   }
 
-  drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
 
-  ctx.drawImage(fieldShade, 0, 0, W, H);
+  if (sink < 1) {
+    ctx.save();
+    ctx.globalAlpha = 1 - sink;
+    ctx.translate(0, sink * 70);
+    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
+    ctx.restore();
+  }
+  if (g.fever) drawHoles(true);
+
+  for (const b of booms) { // explosions: white-hot flash, then an orange shock ring
+    const k = b.age / 0.5, r = (18 + 46 * Math.sqrt(k)) * b.s;
+    ctx.globalCompositeOperation = 'lighter';
+    if (k < 0.5) disc(ctx, b.x, b.y, r * 0.8, radial(ctx, b.x, b.y, r * 0.8, `rgba(255,255,240,${1 - 2 * k})`, `rgba(255,200,80,${0.8 - 1.6 * k})`, 'rgba(255,90,20,0)'));
+    ctx.strokeStyle = `rgba(255,${170 - 90 * k},60,${0.9 * (1 - k)})`;
+    ctx.lineWidth = 7 * (1 - k) * b.s + 1;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, r, 0, 7);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  }
   ctx.globalCompositeOperation = 'lighter';
   for (const s of sparks) {
     const k = 1 - s.age / 0.8;
@@ -734,10 +816,28 @@ function drawField() {
   }
   ctx.globalCompositeOperation = 'source-over';
   for (const p of popups) text(p.text, p.x, p.y - 12 - p.age * 35, 15, p.color);
+  ctx.restore(); // end of the camera
 
-  if (g.fever) {
+  ctx.drawImage(fieldShade, 0, 0, W, H);
+  const close = Math.min(1, (cam.z - 1) / 1.1);
+  if (close > 0.01) { // close-up: cinema bars and a dark vignette
+    const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, `rgba(10,0,20,${0.7 * close})`);
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, 46 * close);
+    ctx.fillRect(0, H - 46 * close, W, 46 * close);
+    if (clock < closeUntil) {
+      ctx.globalAlpha = close * (0.75 + 0.25 * Math.sin(clock * 14));
+      text('LAST ORANGE PEG', W / 2, H - 23 * close, 22, goldText(H - 23, 22));
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (g.fever && !(clock < focusUntil)) {
     for (let i = 0; i < 7; i++) {
-      ctx.strokeStyle = `hsl(${i * 45} 100% 65% / 0.45)`;
+      ctx.strokeStyle = `hsl(${i * 45} 100% 65% / 0.3)`;
       ctx.lineWidth = 16;
       ctx.beginPath();
       ctx.arc(W / 2, H + 40, 420 - i * 16, Math.PI, 0);
@@ -747,33 +847,76 @@ function drawField() {
   if (g.spin) drawSpinner(g.spin);
   if (g.state === 'aim' && !g.shots.length && (coarse.matches || touched))
     text('Drag to aim  ·  Tap to shoot', W / 2, H - 70, 22, '#fff8e0');
-  if (g.message) {
-    const y = g.fever ? 260 : 530, size = g.fever ? 58 : 28;
+  if (g.message && !(clock < closeUntil)) {
+    const y = g.fever ? 200 : 480, size = g.fever ? 58 : 28;
     text(g.message, W / 2, y, size, goldText(y, size));
+  }
+  for (const b of banners) { // style shots, free balls, fever holes: pop in, hold, rise away
+    const k = b.age / 1.6, pop = Math.min(1, b.age / 0.15), y = 150 + b.slot * 64 - Math.max(0, k - 0.6) * 90;
+    ctx.globalAlpha = k < 0.75 ? 1 : Math.max(0, (1 - k) / 0.25);
+    const size = 36 * (0.6 + 0.4 * pop + 0.15 * Math.sin(Math.min(1, b.age / 0.3) * Math.PI));
+    text(b.text, W / 2, y, size, b.color === '#ffe14d' ? goldText(y, size) : b.color);
+    text(b.sub, W / 2, y + 30, 18, '#fff8e0');
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 }
 
-// Wheel slice icons, drawn upright with "up" pointing out from the hub.
-function angelIcon(glow) {
-  for (const d of [-1, 1]) { // wings: three overlapping feathers each side
-    for (let f = 0; f < 3; f++) oval(ctx, d * (9 + f * 3.2), -3 - f * 2.4, 6.5 - f, 3.2, '#1b1240', d * (0.5 + f * 0.25));
-    for (let f = 0; f < 3; f++) oval(ctx, d * (9 + f * 3.2), -3 - f * 2.4, 5.5 - f, 2.3, glow ? '#ffffff' : '#fffaf0', d * (0.5 + f * 0.25));
+// Fever floor: five holes worth 10k / 50k / 100k / 50k / 10k (100k each once every peg is lit),
+// rising with the round posts between them. back = the panels (behind the ball), else the posts.
+function drawHoles(front) {
+  const rise = postY(g) - POST_Y, clear = g.pegs.every(p => p.hit), top = 556 + rise;
+  if (!front) {
+    for (let i = 0; i < 5; i++) {
+      const x0 = i * HOLE_W, value = clear ? CLEAR_HOLE : HOLE_POINTS[i], hue = value >= 100000 ? 45 : value >= 50000 ? 300 : 175;
+      const flash = holeFlash[i] === undefined ? 0 : Math.max(0, 1 - (clock - holeFlash[i]) / 0.8), pulse = 0.5 + 0.5 * Math.sin(clock * 5 + i);
+      box(x0 + 4, top, HOLE_W - 8, H - top + 12, 12, gradient(ctx, 0, top, 0, H, `hsl(${hue} 90% ${62 + 20 * flash}%)`, `hsl(${hue} 80% 38%)`, `hsl(${hue} 70% 16%)`), '#2a1204', 3);
+      ctx.globalCompositeOperation = 'lighter';
+      box(x0 + 10, top + 3, HOLE_W - 20, 9, 4.5, `rgba(255,255,255,${0.25 + 0.15 * pulse + 0.5 * flash})`);
+      if (value >= 100000) disc(ctx, x0 + HOLE_W / 2, top + 22, 70, `hsla(45 100% 60% / ${0.12 + 0.1 * pulse})`);
+      ctx.globalCompositeOperation = 'source-over';
+      const size = value >= 100000 ? 22 : 19;
+      text(value.toLocaleString(), x0 + HOLE_W / 2, top + 28, size, value >= 100000 ? goldText(top + 28, size) : '#fff8e0');
+    }
+    return;
   }
-  ctx.strokeStyle = '#1b1240'; ctx.lineWidth = 4.5; // halo
-  ctx.beginPath(); ctx.ellipse(0, -17, 9, 3.2, 0, 0, 7); ctx.stroke();
-  ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.ellipse(0, -17, 9, 3.2, 0, 0, 7); ctx.stroke();
-  text('+1', 0, 4, 13, '#ffcf3a');
+  for (const x of postXs) { // gold posts, like big round pegs
+    const y = postY(g);
+    disc(ctx, x, y + 3, POST_R + 2, '#0006');
+    disc(ctx, x, y, POST_R + 2, '#2a1204');
+    disc(ctx, x, y, POST_R, radial(ctx, x - 4, y - 4, POST_R * 1.6, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e'));
+    disc(ctx, x - 4, y - 4, 3, '#ffffffc0');
+  }
+}
+
+// Wheel slice icons, drawn upright with "up" pointing out from the hub: a ball with wings and a
+// halo, or a red ball with horns and a grin.
+function angelIcon(glow) {
+  for (const d of [-1, 1]) // wings: three overlapping feathers each side
+    for (let f = 0; f < 3; f++) {
+      oval(ctx, d * (10 + f * 3.4), -2 - f * 2.6, 7 - f, 3.4, '#1b1240', d * (0.5 + f * 0.28));
+      oval(ctx, d * (10 + f * 3.4), -2 - f * 2.6, 6 - f, 2.5, glow ? '#ffffff' : '#fffaf0', d * (0.5 + f * 0.28));
+    }
+  drawBall(ctx, 0, 0, false);
+  ctx.strokeStyle = '#1b1240'; ctx.lineWidth = 4; // halo
+  ctx.beginPath(); ctx.ellipse(0, -13, 8, 2.8, 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = glow ? '#fff6b0' : '#ffd84a'; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.ellipse(0, -13, 8, 2.8, 0, 0, 7); ctx.stroke();
 }
 function devilIcon(glow) {
   for (const d of [-1, 1]) { // horns
-    const horn = () => { ctx.moveTo(d * 2, -7); ctx.quadraticCurveTo(d * 14, -9, d * 15, -24); ctx.quadraticCurveTo(d * 7, -15, d * 11, -4); ctx.closePath(); };
-    path(ctx, glow ? '#ffffff' : gradient(ctx, 0, -24, 0, -4, '#fff0d0', '#ff7a3a', '#d01818'), horn);
-    ctx.strokeStyle = '#140308'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+    const horn = () => { ctx.moveTo(d * 2.5, -6); ctx.quadraticCurveTo(d * 10, -8, d * 11, -19); ctx.quadraticCurveTo(d * 5.5, -12, d * 7.5, -3); ctx.closePath(); };
+    path(ctx, glow ? '#ffffff' : gradient(ctx, 0, -19, 0, -3, '#fff0d0', '#ff7a3a', '#d01818'), horn);
+    ctx.strokeStyle = '#140308'; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
     ctx.stroke();
   }
-  text('✕', 0, 4, 13, glow ? '#ffffff' : '#ffd0c0');
+  disc(ctx, 0, 0, BALL_R + 1.2, '#140308');
+  disc(ctx, 0, 0, BALL_R, radial(ctx, -2.5, -2.5, BALL_R * 1.6, glow ? '#ffd0b0' : '#ff8a6a', '#d01818', '#5a0408'));
+  for (const d of [-1, 1]) { // slanted eyes
+    path(ctx, '#ffe14d', () => { ctx.moveTo(d * 1.2, -2.6); ctx.lineTo(d * 5, -4.2); ctx.lineTo(d * 4.2, -1.4); ctx.closePath(); });
+  }
+  ctx.strokeStyle = '#140308'; ctx.lineWidth = 1.3; // grin
+  ctx.beginPath(); ctx.arc(0, 0.5, 4.2, 0.2, Math.PI - 0.2); ctx.stroke();
 }
 
 // The air-ball wheel, heaven against hell: even (angel) slices give the ball back.
@@ -824,8 +967,10 @@ function drawSpinner(s) {
   path(ctx, '#1b1240', () => { ctx.moveTo(-15, -R - 26); ctx.lineTo(15, -R - 26); ctx.lineTo(0, -R + 6); ctx.closePath(); }); // pointer
   path(ctx, gradient(ctx, -12, 0, 12, 0, '#a8620c', '#fff3c0', '#ffc43a'), () => { ctx.moveTo(-11, -R - 23); ctx.lineTo(11, -R - 23); ctx.lineTo(0, -R + 1); ctx.closePath(); });
   ctx.restore();
-  const title = done ? (s.win ? 'HEAVENLY! FREE BALL' : 'DEVILISH! NO BALL') : 'HEAVEN OR HELL?';
-  text(title, cx, cy - R - 48, 30, done && !s.win ? gradient(ctx, 0, cy - R - 63, 0, cy - R - 33, '#ffd0c0', '#ff4a2a', '#8a0a0a') : goldText(cy - R - 48, 30));
+  if (done) { // only the verdict, popping in under the wheel
+    const pop = Math.min(1, (s.t - SPIN_STOP) / 0.18), size = 44 * (0.5 + 0.5 * pop), y = cy + R + 62;
+    text(s.win ? 'FREE BALL!' : 'NO BALL', cx, y, size, s.win ? goldText(y, size) : gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#ffd0c0', '#ff4a2a', '#8a0a0a'));
+  }
 }
 
 // Drawn last, over the board: a shot's total flies from the board into the score plate.
@@ -895,6 +1040,19 @@ function animateGauges(dt) {
 
 function animate(dt) {
   clock += dt;
+  // Camera: in close-up it follows the ball (or holds on the last peg's explosion), else eases back out.
+  const ball = closeBall && g.balls.includes(closeBall) ? closeBall : g.balls[0], on = zoomed() && !calm.matches;
+  // Frame the ball and the peg it is heading for together; once it hits, the ball alone.
+  const focus = !on ? null : ball && clock < closeUntil && closePeg ? { x: (ball.x + closePeg.x) / 2, y: (ball.y + closePeg.y) / 2 } : (ball ?? focusAt);
+  const tz = focus ? 2.1 : 1, tx = focus ? focus.x : W / 2, ty = focus ? focus.y : H / 2;
+  cam.z += (tz - cam.z) * Math.min(1, dt * (tz > cam.z ? 7 : 3));
+  cam.x += (tx - cam.x) * Math.min(1, dt * 10);
+  cam.y += (ty - cam.y) * Math.min(1, dt * 10);
+  for (const b of booms) b.age += dt;
+  booms = booms.filter(b => b.age < 0.5);
+  for (const b of banners) b.age += dt;
+  banners = banners.filter(b => b.age < 1.6);
+  banners.forEach((b, i) => { b.slot = Math.min(b.slot, i); });
   animateGauges(dt);
   shake *= Math.exp(-dt * 12);
   for (const r of rings) r.age += dt;
@@ -934,7 +1092,10 @@ function frame(now) {
     text(loadMsg, VW / 2, CH / 2, 30);
     return requestAnimationFrame(frame);
   }
-  pending += dt * (g.fever && g.state === 'flying' ? 0.4 : 1); // slow motion during fever
+  // Slow motion: hard for the close-up on the last orange peg, gentler for the rest of the fever shot.
+  const slow = zoomed() ? 0.2 : g.fever && g.state === 'flying' ? 0.6 : 1;
+  timeScale += (slow - timeScale) * Math.min(1, dt * (slow < timeScale ? 14 : 3));
+  pending += dt * timeScale;
   const pegsBefore = g.pegs;
   for (; pending >= STEP; pending -= STEP) step(g);
   for (const p of g.pegs) { // a green or purple peg that just moved sparkles in its new spot
@@ -948,6 +1109,13 @@ function frame(now) {
   if (g.pegs !== pegsBefore) { // lit pegs just cleared: pop them in the order they were hit
     const gone = pegsBefore.filter(p => !g.pegs.includes(p)).sort((a, b) => (litAt.get(a) ?? 0) - (litAt.get(b) ?? 0));
     gone.forEach((peg, i) => pops.push({ peg, age: -Math.min(i * 0.05, 1.2) }));
+  }
+  const ahead = lastOrangeAhead(g); // a ball about to touch the last orange peg: start or hold the close-up
+  if (ahead) {
+    if (!zoomed()) SOUNDS.tension();
+    closeUntil = clock + 0.35;
+    closeBall = ahead.ball;
+    closePeg = ahead.peg;
   }
   handleEvents();
   animate(dt);

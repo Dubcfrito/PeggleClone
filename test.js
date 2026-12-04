@@ -235,5 +235,113 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
   }
 }
 
+// The bucket sweeps all the way: its ramp tips touch each wall, at either width.
+for (const wide of [0, 3]) {
+  const g = G.createGame('sweep', { name: '', power: 'wide', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+  g.wide = wide;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 240 * 8; i++) {
+    G.step(g);
+    const x = G.bucketX(g), reach = G.bucketWidth(g) / 2 + G.RAMP_W + G.RAMP_R;
+    if (i > 240) { lo = Math.min(lo, x - reach); hi = Math.max(hi, x + reach); }
+  }
+  assert(lo < 0.5 && lo >= -1e-9 && hi > G.W - 0.5 && hi <= G.W + 1e-9, `bucket reached ${lo.toFixed(1)}..${hi.toFixed(1)} (wide ${wide})`);
+}
+
+// Bounces get steadily livelier with impact speed: no cliff where a slightly harder hit bounces much higher.
+{
+  const out = vy => {
+    const g = G.createGame('e', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300, y: 300, type: 'blue' }] });
+    g.state = 'flying';
+    g.balls = [{ x: 300, y: 300 - 18 - vy / 240 + 0.02, vx: 0, vy, age: 0, lowestY: 0, stall: 0, fire: false }];
+    G.step(g);
+    return -g.balls[0].vy;
+  };
+  for (let v = 10; v < 300; v += 5) {
+    const a = out(v), b = out(v + 5);
+    assert(b >= a && b - a < 6, `bounce jumps from ${a.toFixed(1)} to ${b.toFixed(1)} at ${v}px/s`);
+  }
+}
+
+// The guide stays exact when the shot triggers Big Basket or Pollen Burst on the way.
+for (const power of ['wide', 'blast'])
+  for (let a = -1.3; a <= 1.3; a += 0.05) {
+    const g = G.createGame('g' + power, level(power), power);
+    g.time = a * 7;
+    const { pts } = G.predictPath(g, a, 3);
+    G.shoot(g, a);
+    const me = g.balls[0];
+    for (let i = 0; i < pts.length && g.balls.includes(me); i++) {
+      G.step(g);
+      assert(Math.hypot(me.x - pts[i][0], me.y - pts[i][1]) < 1e-9, `${power} guide off at step ${i}, angle ${a.toFixed(2)}`);
+    }
+  }
+
+// Peg points follow Peggle's table: base x multiplier, then flat fever values; the shot pays style + hits * points.
+{
+  const pegs = [];
+  for (let i = 0; i < 25; i++) pegs.push({ x: 60 + (i % 10) * 70, y: 140 + Math.floor(i / 10) * 60, type: 'orange' });
+  pegs.push({ x: 100, y: 400, type: 'blue' }, { x: 200, y: 400, type: 'blue' }, { x: 300, y: 400, type: 'blue' });
+  const g = G.createGame('pts', { name: '', power: 'multi', balls: 10, pegs });
+  G.shoot(g, 1.45);
+  g.events.length = 0;
+  const purple = g.pegs.find(p => p.type === 'purple'), oranges = g.pegs.filter(p => p.type === 'orange');
+  const got = [];
+  for (const p of oranges) { G.hitPeg(g, p); got.push(g.events.filter(e => e.type === 'hit').pop().points); }
+  // 10 at x1, 5 at x2, 4 at x3, 3 at x5, 3 at x10 (the last orange, hit with 1 left, pays x10).
+  assert.deepStrictEqual(got, [...Array(10).fill(100), ...Array(5).fill(200), ...Array(4).fill(300), ...Array(3).fill(500), ...Array(3).fill(1000)]);
+  assert(g.fever && g.before, 'last orange starts fever');
+  const blue = g.pegs.find(p => p.type === 'blue' && !p.hit);
+  G.hitPeg(g, blue);
+  G.hitPeg(g, purple);
+  assert.strictEqual(g.seg.points, 1000 + 10000);
+  assert.strictEqual(g.seg.hits, 2);
+  const freeBalls = g.events.filter(e => e.type === 'freeball').length;
+  // Before fever: 25 hits * 13,700 = 342,500 peg score: all three free balls.
+  assert.strictEqual(freeBalls, 3, `free balls ${freeBalls}`);
+}
+
+// Fever: the bucket goes, posts rise, and the ball lands in a hole worth its number
+// (100,000 anywhere once every peg is lit). The level score is every shot plus 10,000 per unused ball.
+for (const [extra, want] of [[true, null], [false, G.CLEAR_HOLE]]) {
+  const pegs = [{ x: 400, y: 300, type: 'orange' }];
+  if (extra) pegs.push({ x: 90, y: 140, type: 'blue' }, { x: 710, y: 140, type: 'blue' });
+  const g = G.createGame('fever', { name: '', power: 'multi', balls: 10, pegs });
+  g.pegs.forEach(p => { if (p.type !== 'orange') p.type = 'blue'; });
+  G.shoot(g, 0);
+  while (g.state === 'flying') G.step(g);
+  const hole = g.shots[0].hole, holeEv = [];
+  assert(g.state === 'won', 'cleared');
+  assert(hole > 0, 'ball fell in a hole');
+  if (want) assert.strictEqual(hole, want);
+  else assert(G.HOLE_POINTS.includes(hole), `hole paid ${hole}`);
+  assert.strictEqual(g.score, g.shots[0].points + g.ballsLeft * 10000);
+  assert.strictEqual(g.shots[0].points, 100 + hole + (g.shots[0].styles ? g.shots[0].points - 100 - hole : 0));
+  assert(G.postY({ feverT: 0 }) > G.postY({ feverT: 1 }), 'posts rise');
+}
+
+// Ranks reward balls to spare; the share text carries them.
+{
+  const g = G.createGame('r', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+  g.state = 'won'; g.ballsLeft = 9;
+  assert.strictEqual(G.rank(g).name, 'Legend');
+  g.ballsLeft = 1;
+  assert.strictEqual(G.rank(g).name, 'Cleared');
+  g.state = 'lost';
+  assert.strictEqual(G.rank(g).name, 'Out of balls');
+}
+
+// The slow-motion close-up only fires for a ball that is about to touch the last orange peg.
+{
+  const g = G.createGame('close', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }, { x: 100, y: 450, type: 'blue' }] });
+  g.pegs.forEach((p, i) => p.type = i ? 'blue' : 'orange');
+  g.state = 'flying';
+  g.balls = [{ x: 400, y: 230, vx: 0, vy: 50, age: 0, lowestY: 230, stall: 0, fire: false }];
+  assert(G.lastOrangeAhead(g), 'ball above the last orange');
+  g.balls = [{ x: 700, y: 230, vx: 0, vy: 50, age: 0, lowestY: 230, stall: 0, fire: false }];
+  assert(!G.lastOrangeAhead(g), 'ball far from the last orange');
+}
+
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
+console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://study.wyattlotz.com/?daily=2026-12-06'));
 console.log('ok');

@@ -62,6 +62,28 @@ function voice(freq, { at = 0, len = 2, type = 'sawtooth', vol = 0.12, attack = 
 }
 const AH = [[800, 6, 1.6], [1150, 7, 1.1], [2900, 10, 0.5]]; // formants of an "ahh"
 
+// A burst of filtered noise: the body of an explosion or a drum hit.
+let noiseBuf;
+function noise({ at = 0, len = 0.5, vol = 0.5, freq = 1200, to = 120, q = 0.8, type = 'lowpass' } = {}) {
+  if (!audio || muted) return;
+  if (!noiseBuf) {
+    noiseBuf = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = audio.currentTime + at, src = audio.createBufferSource(), f = audio.createBiquadFilter(), gain = audio.createGain();
+  src.buffer = noiseBuf;
+  f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(freq, t);
+  f.frequency.exponentialRampToValueAtTime(to, t + len);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.connect(f).connect(gain).connect(master);
+  src.start(t, Math.random());
+  src.stop(t + len + 0.05);
+}
+
 const note = semitones => 261.63 * 2 ** (semitones / 12); // from middle C
 const SCALE = [0, 2, 4, 7, 9]; // pentatonic
 
@@ -94,6 +116,27 @@ const SOUNDS = {
     for (const n of [-24, -18]) voice(note(n), { len: 2.2, attack: 0.08, vol: 0.2, to: note(n) * 0.7, vibrato: 3, depth: 0.02, lowpass: 700 });
     voice(55, { len: 1.8, type: 'square', attack: 0.05, vol: 0.1, vibrato: 28, depth: 0.08, lowpass: 400 });
     [0, -1, -3, -5, -7].forEach((n, i) => voice(note(n - 5), { at: 0.35 + i * 0.17, len: 0.15, attack: 0.02, vol: 0.18, vibrato: 0, depth: 0, formants: AH }));
+  },
+  // Slow-motion close-up on the last orange peg: a drum roll that swells.
+  tension: () => {
+    for (let i = 0; i < 28; i++) noise({ at: i * 0.045, len: 0.06, vol: 0.08 + i * 0.012, freq: 2600, to: 900, type: 'bandpass', q: 1.2 });
+    voice(note(-12), { len: 1.4, attack: 0.9, vol: 0.12, lowpass: 900 });
+  },
+  // Every collision in the close-up: a boom with a crack on top, pitched a little at random.
+  boom: e => {
+    const big = e?.big ? 1.6 : 1;
+    noise({ len: 0.7 * big, vol: 0.55 * Math.min(big, 1.3), freq: 1800, to: 60 });
+    noise({ len: 0.08, vol: 0.35, freq: 6000, to: 2000, type: 'highpass' });
+    tone(110 * (0.85 + Math.random() * 0.3), { len: 0.5 * big, vol: 0.5, to: 32 });
+  },
+  freeball: () => [7, 12, 19, 24].forEach((n, i) => tone(note(n), { at: i * 0.07, len: 0.3, type: 'triangle' })),
+  style: () => [12, 16, 19, 24, 28].forEach((n, i) => tone(note(n + 12), { at: i * 0.045, len: 0.25, type: 'sine', vol: 0.3 })),
+  // Landing in a fever hole: a cymbal and a fanfare that climbs with the prize.
+  hole: e => {
+    noise({ len: 1.4, vol: 0.3, freq: 9000, to: 3000, type: 'highpass' });
+    const top = e.points >= 100000 ? 4 : e.points >= 50000 ? 3 : 2;
+    [0, 4, 7, 12, 16].slice(0, top + 1).forEach((n, i) => tone(note(n + 12), { at: 0.05 + i * 0.11, len: 0.5, type: 'square', vol: 0.18 }));
+    tone(note(top * 4 + 12), { at: 0.05 + top * 0.11 + 0.11, len: 1.2, type: 'triangle', vol: 0.35 });
   },
   won: () => [0, 4, 7, 12].forEach(n => tone(note(n + 12), { at: 0.1, len: 1.2, type: 'triangle', vol: 0.3 })),
   lost: () => [7, 3, 0, -5].forEach((n, i) => tone(note(n), { at: i * 0.18, len: 0.35, type: 'triangle' })),

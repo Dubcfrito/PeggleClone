@@ -5,8 +5,9 @@ const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 const BRICK_R = 7, BRICK_HALF = 16;
 // Bounces keep 68% of impact speed with a little grip along the surface, and nothing leaves a
 // bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
-// Only soft touches are damped harder, so a resting ball still settles.
-const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.68, SOFT_BOUNCE = 0.3, SOFT_SPEED = 60;
+// Softer touches are damped harder so a resting ball settles; the bounce eases smoothly from
+// SOFT_BOUNCE (a touch) to BOUNCE (an impact of SOFT_SPEED or more), so no impact speed is a cliff.
+const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.68, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
 const FRICTION = 0.06, MAX_BOUNCE_SPEED = 620;
 // Curved bricks are rails: they soak up most of a hit and have no grip, so the ball settles onto the curve and glides along it.
 const RAIL_BOUNCE = 0.4;
@@ -18,6 +19,26 @@ const launchPoint = angle => [LAUNCHER.x + Math.sin(angle) * MUZZLE, LAUNCHER.y 
 // capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
 const BUCKET_Y = 580, RAMP_W = 52, RAMP_H = 20, RAMP_R = 4;
 const STEP = 1 / 240;
+// Fever: after the last orange peg the bucket goes and the floor splits into five scoring holes,
+// with round posts rising between them.
+const HOLE_W = W / 5, HOLE_POINTS = [10000, 50000, 100000, 50000, 10000], CLEAR_HOLE = 100000;
+const POST_R = 12, POST_Y = 576, POST_RISE = 0.6, POST_DROP = 48;
+const postXs = [1, 2, 3, 4].map(i => i * HOLE_W);
+const postY = g => POST_Y + POST_DROP * Math.max(0, 1 - g.feverT / POST_RISE);
+// Peg points (times the multiplier before fever; flat during fever) and the shot totals that earn a free ball.
+const PEG_POINTS = { blue: 10, green: 10, orange: 100, purple: 500 };
+const FEVER_POINTS = { blue: 1000, green: 1000, orange: 1000, purple: 10000 };
+const FREE_BALL_AT = [25000, 75000, 125000], UNUSED_BALL = 10000;
+// Style shots: bonus points added to a shot's total (not multiplied by the pegs hit).
+const STYLES = {
+  wall: { name: 'Off the Wall', points: 2000 },         // lights a peg straight after a side wall
+  long: { name: 'Long Shot', points: 25000 },           // an orange peg 350px+ from the last peg lit
+  rush: { name: 'Orange Rush', points: 10000 },         // 5 orange pegs in one shot
+  slide: { name: 'Super Slide', points: 2500 },         // rides bricks for 0.8s
+  extreme: { name: 'Extreme Slide', points: 25000 },    // rides bricks for 2s
+  skill: { name: 'Free Ball Skill', points: 10000 },    // lights 5+ pegs and lands in the bucket
+};
+const LONG_SHOT = 350, RUSH = 5, SLIDE = 0.8, EXTREME_SLIDE = 2, SKILL_HITS = 5;
 const SPIN_STOP = 2.2, SPIN_TIME = 3.1, SPIN_SLICES = 8; // the air-ball wheel
 
 // One character per level; hitting a green peg uses its power.
@@ -50,7 +71,9 @@ function createGame(seed, level, power) {
     rng, pegs, name: level.name, balls: [], ballsLeft: level.balls, score: 0, time: 0, state: 'aim', message: '',
     power: power || level.power, guide: 0, wide: 0, fire: false, ghosts: 0, fever: false,
     totalOrange: pegs.filter(p => p.type === 'orange').length,
-    orangeHit: 0, shotPoints: 0, shotHits: 0, shots: [],
+    orangeHit: 0, shotPoints: 0, shotHits: 0, shots: [], styles: {},
+    seg: newSeg(), before: null, hole: 0, feverT: 0, freeGiven: 0, bonus: 0, shotOranges: 0, shotStyles: new Set(), lastLit: null,
+    half: BUCKET_HALF, // bucket half-width, eased toward bucketTarget
     events: [], // drained by the page for sound and effects
   };
   moveSpecials(g);
@@ -58,6 +81,11 @@ function createGame(seed, level, power) {
 }
 
 // The green (power) pegs still standing and the one purple bonus peg jump to fresh blue pegs before every shot.
+const newSeg = () => ({ points: 0, hits: 0, style: 0 });
+const segScore = s => s.style + s.hits * s.points; // Peggle's shot formula: style + pegs hit * peg score
+const pegScore = g => g.seg.hits * g.seg.points + (g.before ? g.before.hits * g.before.points : 0);
+const shotScore = g => segScore(g.seg) + (g.before ? segScore(g.before) : 0) + g.hole;
+
 function moveSpecials(g) {
   const greens = g.pegs.filter(p => p.type === 'green' && !p.hit).length;
   for (const p of g.pegs) if (p.type === 'purple' || p.type === 'green') p.type = 'blue';
@@ -68,12 +96,14 @@ function moveSpecials(g) {
   }
 }
 
+// Peggle's ladder on a 25-orange board: x2 at 15 left, x3 at 10, x5 at 6, x10 at 3. Boards with
+// another orange count use the same fractions (10, 15, 19 and 22 of 25 cleared).
 function multiplier(g) {
   const frac = g.orangeHit / g.totalOrange;
   return frac >= 0.88 ? 10 : frac >= 0.76 ? 5 : frac >= 0.6 ? 3 : frac >= 0.4 ? 2 : 1;
 }
 
-const newBall = (x, y, vx, vy) => ({ x, y, vx, vy, age: 0, lowestY: y, stall: 0, fire: false });
+const newBall = (x, y, vx, vy) => ({ x, y, vx, vy, age: 0, lowestY: y, stall: 0, fire: false, wall: false, slide: 0, slideGap: 0 });
 
 // angle: radians from straight down, positive = right.
 const launchVelocity = angle => [Math.sin(angle) * LAUNCH_SPEED, Math.cos(angle) * LAUNCH_SPEED];
@@ -88,6 +118,8 @@ function shoot(g, angle) {
   g.ballsLeft--;
   g.shotPoints = g.shotHits = 0;
   g.shotCaught = false;
+  g.seg = newSeg(); g.before = null; g.hole = 0; g.freeGiven = 0;
+  g.shotOranges = 0; g.shotStyles = new Set(); g.lastLit = null;
   g.message = '';
   g.state = 'flying';
   g.events.push({ type: 'shoot' });
@@ -109,18 +141,45 @@ function usePower(g, peg, ball) {
   else for (const p of g.pegs) if (Math.hypot(p.x - peg.x, p.y - peg.y) < 100) hitPeg(g, p, ball);
 }
 
+function style(g, key, x, y) {
+  if (g.shotStyles.has(key)) return; // each style once per shot
+  g.shotStyles.add(key);
+  g.seg.style += STYLES[key].points;
+  g.styles[key] = (g.styles[key] || 0) + 1;
+  g.events.push({ type: 'style', key, name: STYLES[key].name, points: STYLES[key].points, x, y });
+}
+
 function hitPeg(g, peg, ball) {
   if (peg.hit) return;
   peg.hit = true;
-  if (peg.type === 'orange') g.orangeHit++;
+  // Scored at the multiplier it was hit under: the orange that reaches a new tier still pays the old one.
+  const points = (g.fever ? FEVER_POINTS : PEG_POINTS)[peg.type] * (g.fever ? 1 : multiplier(g));
+  if (peg.type === 'orange') { g.orangeHit++; g.shotOranges++; }
   g.shotHits++;
-  const points = ({ orange: 100, purple: 500 }[peg.type] || 10) * multiplier(g);
   g.shotPoints += points;
-  g.events.push({ type: 'hit', x: peg.x, y: peg.y, points, peg: peg.type, n: g.shotHits });
-  if (peg.type === 'orange' && g.orangeHit === g.totalOrange) {
+  g.seg.hits++;
+  g.seg.points += points;
+  g.events.push({ type: 'hit', x: peg.x, y: peg.y, points, peg: peg.type, n: g.shotHits, last: peg.type === 'orange' && g.orangeHit === g.totalOrange });
+  if (ball) {
+    if (ball.wall) style(g, 'wall', peg.x, peg.y);
+    if (peg.type === 'orange' && g.lastLit && Math.hypot(peg.x - g.lastLit[0], peg.y - g.lastLit[1]) >= LONG_SHOT) style(g, 'long', peg.x, peg.y);
+  }
+  if (g.shotOranges >= RUSH) style(g, 'rush', peg.x, peg.y);
+  g.lastLit = [peg.x, peg.y];
+  // Free balls as the shot's peg score passes 25k, 75k and 125k.
+  while (g.freeGiven < FREE_BALL_AT.length && pegScore(g) >= FREE_BALL_AT[g.freeGiven]) {
+    g.freeGiven++;
+    g.ballsLeft++;
+    g.message = 'Free ball!';
+    g.events.push({ type: 'freeball', x: peg.x, y: peg.y });
+  }
+  if (peg.type === 'orange' && g.orangeHit === g.totalOrange) { // fever: the rest of the shot scores separately
     g.fever = true;
+    g.feverT = 0;
+    g.before = g.seg;
+    g.seg = newSeg();
     g.message = 'FLOWER FEVER!';
-    g.events.push({ type: 'fever' });
+    g.events.push({ type: 'fever', x: peg.x, y: peg.y });
   }
   if (peg.type === 'green') usePower(g, peg, ball);
 }
@@ -130,8 +189,8 @@ function moveBall(ball, pegs, dt, onPeg) {
   ball.vy += GRAVITY * dt;
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
-  if (ball.x < BALL_R) { ball.x = BALL_R; ball.vx = Math.abs(ball.vx) * BOUNCE; }
-  if (ball.x > W - BALL_R) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx) * BOUNCE; }
+  if (ball.x < BALL_R) { ball.x = BALL_R; ball.vx = Math.abs(ball.vx) * BOUNCE; ball.wall = true; }
+  if (ball.x > W - BALL_R) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx) * BOUNCE; ball.wall = true; }
   if (ball.y < BALL_R && ball.vy < 0) { ball.y = BALL_R; ball.vy = -ball.vy * BOUNCE; }
   // Pegs near the ball only; a few passes so pushing out of one peg never leaves it inside the next.
   const near = pegs.filter(p => Math.abs(p.x - ball.x) < 40 && Math.abs(p.y - ball.y) < 40);
@@ -195,11 +254,11 @@ function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    const hard = vn < -SOFT_SPEED, e = !hard ? SOFT_BOUNCE : rail ? RAIL_BOUNCE : BOUNCE;
-    if (hard && !rail) { // grip: shave a little off the sliding (tangential) part
+    const k = Math.min(1, -vn / SOFT_SPEED), full = rail ? RAIL_BOUNCE : BOUNCE, e = SOFT_BOUNCE + (full - SOFT_BOUNCE) * k;
+    if (!rail) { // grip: shave a little off the sliding (tangential) part, more the harder the hit
       const vt = ball.vx * -ny + ball.vy * nx;
-      ball.vx -= FRICTION * vt * -ny;
-      ball.vy -= FRICTION * vt * nx;
+      ball.vx -= FRICTION * k * vt * -ny;
+      ball.vy -= FRICTION * k * vt * nx;
     }
     ball.vx -= (1 + e) * vn * nx;
     ball.vy -= (1 + e) * vn * ny;
@@ -209,11 +268,28 @@ function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
   return true;
 }
 
-const bucketWidth = g => (g.wide ? 180 : 84);
-// The path is the same at either width, so Big Basket widens it in place instead of making it jump.
-const BUCKET_TRAVEL = W / 2 - 90 - RAMP_R - RAMP_W, BUCKET_SPEED = 1.1;
-const bucketX = g => W / 2 + Math.sin(g.time * BUCKET_SPEED) * BUCKET_TRAVEL;
-const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * BUCKET_TRAVEL;
+// The bucket sweeps until the tips of its ramps touch each wall. Big Basket eases it wider (and its
+// sweep shorter) over half a second instead of making it jump.
+const BUCKET_HALF = 42, WIDE_HALF = 90, BUCKET_GROW = 96, BUCKET_SPEED = 1.1;
+const bucketTarget = g => (g.wide ? WIDE_HALF : BUCKET_HALF);
+const bucketWidth = g => 2 * g.half;
+const bucketTravel = g => W / 2 - g.half - RAMP_W - RAMP_R;
+const bucketX = g => W / 2 + Math.sin(g.time * BUCKET_SPEED) * bucketTravel(g);
+const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * bucketTravel(g);
+// One step of the clock, the bucket's width and the fever posts; shared by step() and the guide.
+function tick(s) {
+  s.time += STEP;
+  s.half += clampTo(bucketTarget(s) - s.half, -BUCKET_GROW * STEP, BUCKET_GROW * STEP);
+  if (s.fever) s.feverT += STEP;
+}
+// The floor: the bucket, or in fever the posts between the scoring holes.
+function collideFloor(g, ball) {
+  if (!g.fever) return collideBucket(g, ball);
+  let touched = false;
+  for (const x of postXs) touched = collide(ball, x, postY(g), POST_R) || touched;
+  if (touched) capSpeed(ball);
+  return touched;
+}
 
 // Ball against the moving bucket: solved in the bucket's own frame, so a rim or ramp
 // sweeping into the ball bats it away properly instead of sinking into it.
@@ -233,15 +309,25 @@ function collideBucket(g, ball) {
 // Where a shot at this angle will go, using exactly the per-step physics of step() (pegs and
 // the moving bucket), without lighting anything. Returns every step's position and the indices
 // where it bounced; stops a little after the last bounce asked for.
+// Pegs are not lit, but what lighting them would change for this ball is followed: a Big Basket or
+// the last orange peg (the bucket gives way to the fever posts) mid-flight.
 function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
   const ball = newBall(...launchPoint(angle), ...launchVelocity(angle));
   ball.fire = g.fire;
-  const sim = { time: g.time, wide: g.wide }, pts = [], bounces = [];
+  const sim = { time: g.time, wide: g.wide, half: g.half, fever: g.fever, feverT: g.feverT }, pts = [], bounces = [], lit = new Set();
+  let oranges = g.totalOrange - g.orangeHit;
+  const light = p => {
+    if (p.hit || lit.has(p)) return;
+    lit.add(p);
+    if (p.type === 'orange' && --oranges === 0) { sim.fever = true; sim.feverT = 0; }
+    if (p.type === 'green' && g.power === 'wide') sim.wide = 4;
+    if (p.type === 'green' && g.power === 'blast') for (const q of g.pegs) if (Math.hypot(q.x - p.x, q.y - p.y) < 100) light(q);
+  };
   let cooling = 0, tail = Infinity;
   for (let i = 0; i < maxSteps && i < tail && ball.y < H + BALL_R; i++) {
-    sim.time += STEP;
-    const hit = moveBall(ball, g.pegs, STEP) && !ball.fire;
-    const bucket = collideBucket(sim, ball);
+    tick(sim);
+    const hit = moveBall(ball, g.pegs, STEP, light) && !ball.fire;
+    const bucket = collideFloor(sim, ball);
     pts.push([ball.x, ball.y]);
     if ((hit || bucket) && !cooling) {
       bounces.push(pts.length - 1);
@@ -253,6 +339,26 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
   return { pts, bounces };
 }
 
+// The last orange peg, if a ball in flight will touch it within `seconds` (for the slow-motion
+// close-up). Runs the real physics ahead on copies; changes nothing.
+function lastOrangeAhead(g, seconds = 0.45) {
+  if (g.state !== 'flying' || g.fever || g.totalOrange - g.orangeHit !== 1) return null;
+  const peg = g.pegs.find(p => p.type === 'orange' && !p.hit);
+  if (!peg) return null;
+  for (const b of g.balls) {
+    if (Math.hypot(b.x - peg.x, b.y - peg.y) > 260) continue;
+    const ball = { ...b }, sim = { time: g.time, wide: g.wide, half: g.half, fever: false, feverT: 0 };
+    let found = false;
+    for (let i = 0; i < seconds * 240 && !found && ball.y < H + BALL_R; i++) {
+      tick(sim);
+      moveBall(ball, g.pegs, STEP, p => { if (p === peg) found = true; });
+      collideFloor(sim, ball);
+    }
+    if (found) return { ball: b, peg };
+  }
+  return null;
+}
+
 // Ball against a thick line segment (bucket wedges).
 function collideSeg(ball, x1, y1, x2, y2, r) {
   const dx = x2 - x1, dy = y2 - y1;
@@ -262,13 +368,27 @@ function collideSeg(ball, x1, y1, x2, y2, r) {
 
 // Advance the game by exactly STEP seconds (fixed step keeps physics identical everywhere).
 function step(g) {
-  g.time += STEP;
+  tick(g);
   if (g.state === 'spin') return spinStep(g);
   if (g.state !== 'flying') return;
   for (const ball of g.balls.slice()) {
     const prevY = ball.y;
-    moveBall(ball, g.pegs, STEP, p => hitPeg(g, p, ball));
+    let brick = false;
+    moveBall(ball, g.pegs, STEP, p => {
+      hitPeg(g, p, ball);
+      ball.wall = false;
+      if (p.a !== undefined) brick = true;
+      // A fresh contact (new peg, or the same one after a gap) is an event the page can bang on.
+      if (p !== ball.touchPeg || g.time - ball.touchT > 0.1) g.events.push({ type: 'touch', x: ball.x, y: ball.y, peg: p.type, ball });
+      ball.touchPeg = p;
+      ball.touchT = g.time;
+    });
     ball.age += STEP;
+    // Riding bricks at speed: Super Slide, then Extreme Slide.
+    if (brick && Math.hypot(ball.vx, ball.vy) > 120) { ball.slide += STEP; ball.slideGap = 0; }
+    else if (++ball.slideGap > 8) ball.slide = 0;
+    if (ball.slide >= SLIDE) style(g, 'slide', ball.x, ball.y);
+    if (ball.slide >= EXTREME_SLIDE) style(g, 'extreme', ball.x, ball.y);
     // Stuck = crawling (not just slowing at the top of a bounce) with no new lowest point.
     // Clear the lit pegs it rests on; only nudge it if there were none to clear.
     if (ball.y > ball.lowestY + 2) { ball.lowestY = ball.y; ball.stall = 0; }
@@ -280,12 +400,19 @@ function step(g) {
       ball.stall = 0;
       ball.lowestY = ball.y;
     }
-    collideBucket(g, ball);
+    collideFloor(g, ball);
     const bx = bucketX(g), half = bucketWidth(g) / 2;
-    if (prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
+    if (g.fever && ball.y > H + BALL_R) { // into a scoring hole
+      const hole = clampTo(Math.floor(ball.x / HOLE_W), 0, 4), clear = g.pegs.every(p => p.hit);
+      const points = clear ? CLEAR_HOLE : HOLE_POINTS[hole];
+      g.hole += points;
+      g.events.push({ type: 'hole', hole, points, clear, x: ball.x, y: H });
+      g.balls.splice(g.balls.indexOf(ball), 1);
+    } else if (!g.fever && prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
       g.ballsLeft++;
       g.shotCaught = true;
       g.message = 'Free ball!';
+      if (g.shotHits >= SKILL_HITS) style(g, 'skill', ball.x, BUCKET_Y);
       g.events.push({ type: 'bucket', x: ball.x, y: BUCKET_Y });
       g.balls.splice(g.balls.indexOf(ball), 1);
     } else if (ball.y > H + BALL_R && g.ghosts && ball.age <= 30) {
@@ -299,18 +426,17 @@ function step(g) {
   if (!g.balls.length) endShot(g);
 }
 
+// Shot points = style + pegs hit * peg score. The fever shot is two such parts, before and after the
+// last orange peg, plus the hole it falls in.
 function endShot(g) {
-  const points = g.shotPoints * g.shotHits;
+  const points = shotScore(g);
   g.score += points;
-  g.shots.push(g.shotHits);
+  g.shots.push({ hits: g.shotHits, oranges: g.shotOranges, points, caught: g.shotCaught, fever: !!g.before,
+    styles: g.shotStyles.size, hole: g.hole });
+  g.events.push({ type: 'shotend', points, before: g.before && segScore(g.before), after: g.before && segScore(g.seg), hole: g.hole });
   g.pegs = g.pegs.filter(p => !p.hit);
   g.ghosts = 0;
   if (g.wide) g.wide--;
-  if (points >= 25000) {
-    g.ballsLeft++;
-    g.message = 'Big shot: free ball!';
-    g.events.push({ type: 'bucket' });
-  }
   if (!g.shotHits && !g.shotCaught) { // air ball: spin the wheel, 50/50 for the ball back
     const win = g.rng() < 0.5, slice = 2 * Math.PI / SPIN_SLICES;
     const k = 2 * Math.floor(g.rng() * SPIN_SLICES / 2) + (win ? 0 : 1), at = (k + 0.2 + 0.6 * g.rng()) * slice;
@@ -318,7 +444,7 @@ function endShot(g) {
     const turn = 10 * Math.PI + (((-Math.PI / 2 - at) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     g.spin = { win, turn, t: 0 };
     g.state = 'spin';
-    g.message = 'Air ball!';
+    g.message = '';
     g.events.push({ type: 'spin' });
     return;
   }
@@ -332,8 +458,8 @@ function spinStep(g) {
   const s = g.spin, was = s.t;
   s.t += STEP;
   if (was < SPIN_STOP && s.t >= SPIN_STOP) {
-    if (s.win) { g.ballsLeft++; g.message = 'Heaven sent: free ball!'; g.events.push({ type: 'spinwin', x: W / 2, y: 255 }); }
-    else { g.message = 'The devil keeps it'; g.events.push({ type: 'spinlose', x: W / 2, y: 255 }); }
+    if (s.win) { g.ballsLeft++; g.message = ''; g.events.push({ type: 'spinwin', x: W / 2, y: 255 }); }
+    else { g.message = ''; g.events.push({ type: 'spinlose', x: W / 2, y: 255 }); }
   }
   if (s.t >= SPIN_TIME) { g.spin = null; settle(g); }
 }
@@ -341,7 +467,8 @@ function spinStep(g) {
 // After a shot (and any spin): win, lose or aim again.
 function settle(g) {
   if (g.orangeHit === g.totalOrange) {
-    g.score += g.ballsLeft * 10000;
+    g.bonus = g.ballsLeft * UNUSED_BALL; // 10,000 for every ball left unshot
+    g.score += g.bonus;
     g.state = 'won';
   } else if (g.ballsLeft <= 0) {
     g.state = 'lost';
@@ -353,18 +480,44 @@ function settle(g) {
   g.events.push({ type: g.state });
 }
 
+// Efficiency ranks: clearing the board with balls to spare is the skill (each is also worth 10,000).
+const RANKS = [[8, '👑', 'Legend'], [6, '💎', 'Master'], [4, '🎯', 'Sharpshooter'], [2, '⭐', 'Skilled'], [0, '🌱', 'Cleared']];
+function rank(g) {
+  if (g.state !== 'won') return { icon: '💥', name: 'Out of balls' };
+  const [, icon, name] = RANKS.find(([min]) => g.ballsLeft >= min);
+  return { icon, name };
+}
+
+// One emoji per shot, Wordle style.
+const shotIcon = s => s.fever ? '🔥' : s.caught ? '🪣' : !s.hits ? '⚫' : s.points >= FREE_BALL_AT[0] ? '💥' : s.oranges >= 3 ? '🟧' : s.oranges ? '🟠' : '⚪';
+const bar = (frac, n = 10) => '▰'.repeat(Math.round(frac * n)) + '▱'.repeat(n - Math.round(frac * n));
+const SPARK = '▁▂▃▄▅▆▇█';
+function sparkline(values) {
+  const top = Math.max(1, ...values);
+  return values.map(v => SPARK[Math.min(7, Math.round(Math.sqrt(v / top) * 7))]).join('');
+}
+
 function shareText(g, title, url) {
+  const r = rank(g), n = x => x.toLocaleString('en-US'), fever = g.shots.find(s => s.fever);
+  const styles = Object.entries(g.styles).map(([k, c]) => STYLES[k].name + (c > 1 ? ` ×${c}` : '')).join(' · ');
   return [
-    `Pegfall ${title} with ${CHARACTERS[g.power].name}`,
-    `${g.state === 'won' ? '🏆 Cleared' : '💥 Failed'}: ${g.score.toLocaleString('en-US')} pts`,
-    `🟠 ${g.orangeHit}/${g.totalOrange} · ${g.shots.length} shots · ${g.ballsLeft} balls left`,
+    `🌸 PEGFALL · ${title}`,
+    g.state === 'won' ? `${r.icon} ${r.name.toUpperCase()} · cleared in ${g.shots.length} shot${g.shots.length === 1 ? '' : 's'}, ${g.ballsLeft} to spare`
+      : `${r.icon} ${r.name} · ${g.totalOrange - g.orangeHit} orange left`,
+    `🟠 ${bar(g.orangeHit / g.totalOrange)} ${g.orangeHit}/${g.totalOrange}`,
+    `🎯 ${g.shots.map(shotIcon).join('')}${g.state === 'won' ? ' ' + '🟢'.repeat(Math.min(g.ballsLeft, 10)) : ''}`,
+    `📈 ${sparkline(g.shots.map(s => s.points))}`,
+    fever && `🔥 Fever hole +${n(fever.hole)}`,
+    styles && `✨ ${styles}`,
+    `🏆 ${n(g.score)} pts`,
     url,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 if (typeof module !== 'undefined') {
   module.exports = {
     W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
-    multiplier, shareText,
+    multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
+    PEG_POINTS, FEVER_POINTS,
   };
 }
