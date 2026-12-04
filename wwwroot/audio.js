@@ -84,6 +84,43 @@ function noise({ at = 0, len = 0.5, vol = 0.5, freq = 1200, to = 120, q = 0.8, t
   src.stop(t + len + 0.05);
 }
 
+// Distorted electric guitar: a power chord (root, fifth, octave) through a hard-clipping shaper.
+let fuzz;
+function guitar(freq, { at = 0, len = 0.25, vol = 0.22, bend = 0 } = {}) {
+  if (!audio || muted) return;
+  if (!fuzz) {
+    fuzz = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; fuzz[i] = Math.tanh(x * 9) * 0.8; }
+  }
+  const t = audio.currentTime + at, shaper = audio.createWaveShaper(), lp = audio.createBiquadFilter(), gain = audio.createGain(), pre = audio.createGain();
+  shaper.curve = fuzz;
+  lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 1.5;
+  pre.gain.value = 0.5;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+  gain.gain.setValueAtTime(vol, t + len * 0.7);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  pre.connect(shaper).connect(lp).connect(gain).connect(master);
+  for (const [mult, detune] of [[1, -6], [1.5, 4], [2, 9]]) {
+    const o = audio.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(freq * mult, t);
+    if (bend) o.frequency.exponentialRampToValueAtTime(freq * mult * 2 ** (bend / 12), t + len * 0.8);
+    o.detune.value = detune;
+    o.connect(pre);
+    o.start(t);
+    o.stop(t + len + 0.05);
+  }
+}
+// The Sick Shot riff: chugs, a climb, a bent note that screams out, and a crash.
+function riff() {
+  const E = 82.41, n = s => E * 2 ** (s / 12);
+  [[0, 0, 0.11], [0, 0.13, 0.11], [3, 0.26, 0.11], [5, 0.39, 0.16], [0, 0.6, 0.11], [0, 0.73, 0.11], [7, 0.86, 0.12], [6, 1.0, 0.12], [5, 1.14, 0.12]]
+    .forEach(([s, at, len]) => guitar(n(s), { at, len }));
+  guitar(n(12), { at: 1.3, len: 1.1, vol: 0.26, bend: 2 });
+  noise({ at: 1.3, len: 1.3, vol: 0.28, freq: 9000, to: 4000, type: 'highpass' });
+}
+
 const note = semitones => 261.63 * 2 ** (semitones / 12); // from middle C
 const SCALE = [0, 2, 4, 7, 9]; // pentatonic
 
@@ -130,7 +167,8 @@ const SOUNDS = {
     tone(110 * (0.85 + Math.random() * 0.3), { len: 0.5 * big, vol: 0.5, to: 32 });
   },
   freeball: () => [7, 12, 19, 24].forEach((n, i) => tone(note(n), { at: i * 0.07, len: 0.3, type: 'triangle' })),
-  style: () => [12, 16, 19, 24, 28].forEach((n, i) => tone(note(n + 12), { at: i * 0.045, len: 0.25, type: 'sine', vol: 0.3 })),
+  style: e => e?.key === 'sick' ? riff() : SOUNDS.chime(),
+  chime: () => [12, 16, 19, 24, 28].forEach((n, i) => tone(note(n + 12), { at: i * 0.045, len: 0.25, type: 'sine', vol: 0.3 })),
   // Landing in a fever hole: a cymbal and a fanfare that climbs with the prize.
   hole: e => {
     noise({ len: 1.4, vol: 0.3, freq: 9000, to: 3000, type: 'highpass' });

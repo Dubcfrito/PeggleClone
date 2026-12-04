@@ -342,6 +342,23 @@ for (const [extra, want] of [[true, null], [false, G.CLEAR_HOLE]]) {
   assert(!G.lastOrangeAhead(g), 'ball far from the last orange');
 }
 
+// Sick Shot: off the side of the bucket, off a wall, into the bucket. Never without the catch, and a plain catch isn't one.
+{
+  let sick = 0, plain = 0;
+  for (let i = 0; i < 1500; i++) {
+    const g = G.createGame('s' + i, { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 200, type: 'orange' }] });
+    g.pegs = []; g.time = (i % 97) * 0.061; g.state = 'flying';
+    const side = i % 2 ? 1 : -1;
+    g.balls = [{ x: 400 + side * (150 + (i * 7.3) % 240), y: 430 + (i % 13) * 8, vx: side * (60 + (i % 17) * 25), vy: 120 + (i % 11) * 40, age: 0, lowestY: 0, stall: 0, fire: false }];
+    while (g.balls.length) G.step(g);
+    const isSick = g.events.some(e => e.type === 'style' && e.key === 'sick'), caught = g.events.some(e => e.type === 'bucket');
+    assert(!isSick || caught, `sick shot without a catch (drop ${i})`);
+    sick += isSick;
+    plain += caught && !isSick;
+  }
+  assert(sick > 5 && plain > 20, `sick ${sick}, plain catches ${plain}`);
+}
+
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://study.wyattlotz.com/?daily=2026-12-06'));
 console.log('ok');
