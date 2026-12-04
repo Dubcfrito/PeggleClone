@@ -150,50 +150,31 @@ function piano(freq, { at = 0, vol = 0.5, len } = {}) {
   noise({ at, len: 0.03, vol: 0.05 * vol, freq: 2200, to: 900, type: 'bandpass', q: 1.5 });
 }
 
-// Peg hits as music. A shot climbs through a chord progression (C, Am, F, G, changing every three
-// hits) instead of marching up a scale: each new melody note is a tone of the current chord, near a
-// target that rises fast at first and ever more slowly towards a ceiling, so long shots keep
-// singing instead of running out of keyboard. Pegs hit together sound together: a chord with one
-// note per peg, rolled slightly like a hand on the keys. A soft bass note marks each chord change.
-const PROG = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]], CHORD_EVERY = 3;
-const MELODY_FROM = -12, MELODY_RISE = 24, MELODY_PACE = 13; // C3 up to about C5, half way by the 9th peg
-let melody = { prev: null, chord: -1 };
-function chordTones(chord) {
-  const out = [];
-  for (let oct = -3; oct <= 4; oct++) for (const t of chord) out.push(t + 12 * oct);
-  return out.sort((a, b) => a - b);
-}
+// Peg hits as music: every peg is the next step up the C major scale, from C3 to C5. A shot longer
+// than that starts the top octave again (C4 up to C5), like a run repeated, rather than climbing
+// out of earshot. Pegs hit together sound together: the next steps stacked in thirds below the new
+// top note, one note per peg, rolled slightly like a hand on the keys. A soft low C marks each new
+// octave.
+const MAJOR = [0, 2, 4, 5, 7, 9, 11], SCALE_FROM = -12, SCALE_TOP = 14; // C3 .. C5 = 15 steps
+const wrapStep = i => (i <= SCALE_TOP ? i : 7 + ((i - SCALE_TOP - 1) % 8)); // after C5: C4..C5 again
+const stepTone = i => SCALE_FROM + 12 * Math.floor(i / 7) + MAJOR[((i % 7) + 7) % 7];
 
 // Peg-hit voices. 'piano' is the default; 'arcade' is the original chiptune blip, kept to switch back to.
 const HIT_SOUND = 'piano';
 function playHits(hits) {
   if (HIT_SOUND === 'arcade') return hits.forEach(HIT_SOUNDS.arcade);
-  const k = Math.min(hits.length, 8), last = hits[hits.length - 1].n - 1;
-  const ci = Math.floor((hits[0].n - 1) / CHORD_EVERY) % PROG.length, chord = PROG[ci], tones = chordTones(chord);
-  const ceiling = MELODY_FROM + MELODY_RISE, target = MELODY_FROM + MELODY_RISE * (1 - Math.exp(-last / MELODY_PACE));
-  // The lowest chord tone at the target, never the same note twice in a row; a chord change can step
-  // the line down a third, which is what keeps it sounding like a tune rather than a ladder. At the
-  // ceiling it walks down and back up the top three chord tones.
-  let top = tones.find(t => t >= target - 0.5 && t !== melody.prev);
-  if (top > ceiling + 1) {
-    const high = tones.filter(t => t <= ceiling + 1), step = [0, 1, 2, 1][last % 4];
-    top = high[high.length - 1 - step];
-    if (top === melody.prev) top = high[high.length - 1 - (step + 1) % 3];
-  }
-  melody.prev = top;
-  const notes = [top];
-  // Chord notes go down from the melody (no lower than two octaves under it, to stay clear of mud),
-  // then above it if a big burst needs more.
-  const at0 = tones.indexOf(top);
-  for (let i = at0 - 1; notes.length < k && i >= 0 && tones[i] >= top - 24; i--) notes.push(tones[i]);
-  for (let i = at0 + 1; notes.length < k && i < tones.length; i++) notes.push(tones[i]);
+  const k = Math.min(hits.length, 8), top = wrapStep(hits[hits.length - 1].n - 1);
+  // Thirds below the top note (scale steps 2 apart), up to two octaves down, then above if needed.
+  const steps = [];
+  for (let s = top; steps.length < k && s >= top - 14 && s >= 0; s -= 2) steps.push(s);
+  for (let s = top + 2; steps.length < k; s += 2) steps.push(s);
   const loud = hits.some(h => h.peg === 'orange') ? 1.15 : 1, each = 0.55 * loud / Math.sqrt(k);
-  notes.forEach((t, j) => { // rolled from the bottom up, a touch uneven like real fingers
-    const at = (notes.length - 1 - j) * 0.014 + Math.random() * 0.006;
-    piano(note(t), { at, vol: each * (j ? 0.8 : 1) * (0.9 + Math.random() * 0.2) });
+  steps.forEach((st, j) => { // rolled from the bottom up, a touch uneven like real fingers
+    const at = (steps.length - 1 - j) * 0.014 + Math.random() * 0.006;
+    piano(note(stepTone(st)), { at, vol: each * (j ? 0.8 : 1) * (0.9 + Math.random() * 0.2) });
   });
-  if (hits.some(h => h.peg === 'purple')) piano(note(top + 12), { at: 0.05, vol: 0.22 }); // purple: a sparkle an octave up
-  if (ci !== melody.chord) { melody.chord = ci; piano(note(chord[0] - 24), { vol: 0.2, len: 2.2 }); }
+  if (hits.some(h => h.peg === 'purple')) piano(note(stepTone(top) + 12), { at: 0.05, vol: 0.22 }); // purple: a sparkle an octave up
+  if (steps.some(st => st % 7 === 0)) piano(note(SCALE_FROM - 12), { vol: 0.18, len: 2.2 }); // a new octave: low C underneath
 }
 const HIT_SOUNDS = {
   arcade: e => {
@@ -208,7 +189,6 @@ const HIT_SOUNDS = {
 const SOUNDS = {
   // The cannon: a soft low thump, a puff of air rising behind the ball, and a quiet low G to set the key.
   shoot: () => {
-    melody = { prev: null, chord: -1 };
     if (HIT_SOUND === 'arcade') return tone(520, { to: 130, len: 0.18, type: 'square', vol: 0.25 });
     tone(140, { len: 0.22, type: 'sine', vol: 0.55, to: 48 });
     noise({ len: 0.32, vol: 0.16, freq: 500, to: 2600, type: 'bandpass', q: 0.8 });
@@ -236,10 +216,9 @@ const SOUNDS = {
   // The air-ball wheel: ticks that slow down as it stops.
   spin: () => { for (let i = 0, t = 0; i < 26; i++) { tone(1400, { at: t, len: 0.03, type: 'square', vol: 0.12 }); t += 0.03 + i * i * 0.00026; } },
   // Heaven: a choir swelling "ahhh" on a bright major chord, with chimes.
-  spinwin: () => {
-    for (const n of [12, 16, 19, 24]) for (const cents of [-8, 8]) voice(note(n) * 2 ** (cents / 1200), { len: 2.6, attack: 0.45, vol: 0.09, formants: AH });
-    [24, 28, 31, 36, 40].forEach((n, i) => tone(note(n + 12), { at: 0.15 + i * 0.12, len: 0.9, vol: 0.12 }));
-  },
+  // Heaven: the same angel choir as a bucket catch.
+  spinwin: () => SOUNDS.bucket(),
+
   // Hell: a growling low tritone sliding down, and a "ha-ha-ha" laugh.
   spinlose: () => {
     for (const n of [-24, -18]) voice(note(n), { len: 2.2, attack: 0.08, vol: 0.2, to: note(n) * 0.7, vibrato: 3, depth: 0.02, lowpass: 700 });
