@@ -217,7 +217,17 @@ const SOUNDS = {
   // Each peg in a shot rings one step higher, on the piano (HIT_SOUND picks the voice).
   hit: e => playHits([e]), // the page batches a frame's hits into one playHits call
   power: () => [0, 4, 7, 12, 16].forEach((n, i) => tone(note(n + 12), { at: i * 0.06, len: 0.2, type: 'square', vol: 0.2 })),
-  bucket: () => [7, 12, 19].forEach((n, i) => tone(note(n), { at: i * 0.09, len: 0.3, type: 'triangle' })),
+  // Into the bucket: a choir of angels singing "ahhh" on a bright C major chord. Three slightly
+  // out-of-tune singers per note, each with their own vibrato, make it a choir rather than an organ;
+  // the sopranos come in a moment after the altos, and a breath of air and a high glint sit on top.
+  bucket: () => {
+    [[0, 0], [7, 0], [12, 0.06], [16, 0.12], [19, 0.18], [24, 0.24]].forEach(([n, at]) => {
+      for (const [cents, vib] of [[-11, 4.6], [0, 5.3], [12, 5.9]])
+        voice(note(n) * 2 ** (cents / 1200), { at, len: 1.9 - at, attack: 0.22, vol: n >= 16 ? 0.085 : 0.1, vibrato: vib, depth: 0.007, formants: AH });
+    });
+    noise({ at: 0.05, len: 1.4, vol: 0.05, freq: 7000, to: 5000, type: 'bandpass', q: 0.7 });
+    [36, 43, 48].forEach((n, i) => tone(note(n), { at: 0.25 + i * 0.1, len: 1, vol: 0.05 }));
+  },
   // Beethoven's "Ode to Joy" (public domain), played by the synth.
   fever: () => [4, 4, 5, 7, 7, 5, 4, 2, 0, 0, 2, 4, 4, 2, 2].forEach((n, i) => {
     tone(note(n + 12), { at: i * 0.2, len: 0.3, type: 'triangle' });
