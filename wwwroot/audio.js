@@ -156,7 +156,7 @@ function piano(freq, { at = 0, vol = 0.5, len } = {}) {
 // singing instead of running out of keyboard. Pegs hit together sound together: a chord with one
 // note per peg, rolled slightly like a hand on the keys. A soft bass note marks each chord change.
 const PROG = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]], CHORD_EVERY = 3;
-const MELODY_FROM = -5, MELODY_RISE = 29, MELODY_PACE = 13; // G3 up to about C6, half way by the 9th peg
+const MELODY_FROM = -12, MELODY_RISE = 24, MELODY_PACE = 13; // C3 up to about C5, half way by the 9th peg
 let melody = { prev: null, chord: -1 };
 function chordTones(chord) {
   const out = [];
@@ -176,12 +176,17 @@ function playHits(hits) {
   // ceiling it walks down and back up the top three chord tones.
   let top = tones.find(t => t >= target - 0.5 && t !== melody.prev);
   if (top > ceiling + 1) {
-    const high = tones.filter(t => t <= ceiling + 1 && t !== melody.prev);
-    top = high[high.length - 1 - [0, 1, 2, 1][last % 4]];
+    const high = tones.filter(t => t <= ceiling + 1), step = [0, 1, 2, 1][last % 4];
+    top = high[high.length - 1 - step];
+    if (top === melody.prev) top = high[high.length - 1 - (step + 1) % 3];
   }
   melody.prev = top;
   const notes = [top];
-  for (let i = tones.indexOf(top) - 1; notes.length < k && i >= 0; i--) notes.push(tones[i]);
+  // Chord notes go down from the melody (no lower than two octaves under it, to stay clear of mud),
+  // then above it if a big burst needs more.
+  const at0 = tones.indexOf(top);
+  for (let i = at0 - 1; notes.length < k && i >= 0 && tones[i] >= top - 24; i--) notes.push(tones[i]);
+  for (let i = at0 + 1; notes.length < k && i < tones.length; i++) notes.push(tones[i]);
   const loud = hits.some(h => h.peg === 'orange') ? 1.15 : 1, each = 0.55 * loud / Math.sqrt(k);
   notes.forEach((t, j) => { // rolled from the bottom up, a touch uneven like real fingers
     const at = (notes.length - 1 - j) * 0.014 + Math.random() * 0.006;

@@ -156,8 +156,22 @@ const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: M
   vy: -(6 + Math.random() * 14), sway: 6 + Math.random() * 12, ph: Math.random() * 7, tw: 1 + Math.random() * 2 }));
 
 // URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
+// Once today's daily is played in this browser, opening the bare site or reloading any page but a
+// challenge deals a fresh random board instead (the Daily button and shared links still work).
+const DAILY_DONE = 'pegfall:dailyDone', newSeed = () => Math.random().toString(36).slice(2, 8);
+let firstLoad = true;
 function load() {
-  const q = new URLSearchParams(location.search);
+  let q = new URLSearchParams(location.search);
+  if (firstLoad) {
+    firstLoad = false;
+    let done = false;
+    try { done = localStorage.getItem(DAILY_DONE) === today(); } catch {}
+    const reload = performance.getEntriesByType?.('navigation')[0]?.type === 'reload';
+    if (done && !q.has('challenge') && (reload || ![...q.keys()].length)) {
+      q = new URLSearchParams({ level: newSeed() });
+      history.replaceState(null, '', '?' + q);
+    }
+  }
   if (q.has('challenge')) {
     mode = 'challenge';
     seed = String(Math.min(9999, Math.max(1, parseInt(q.get('challenge')) || 1)));
@@ -250,6 +264,7 @@ async function finish() {
   if (mode === 'challenge' && g.state === 'won') {
     try { localStorage.setItem('pegfall:challenge', Math.max(progress(), +seed + 1)); } catch {}
   }
+  if (mode === 'daily' && seed === today()) try { localStorage.setItem(DAILY_DONE, today()); } catch {}
   const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}`;
   shareMessage = shareText(g, `${title()} (${db.current})`, url);
   $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
@@ -1224,7 +1239,7 @@ $('sclose').onclick = () => $('scores').close();
 const muteLabel = () => { $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
 $('mute').onclick = () => { unlockAudio(); toggleMute(); muteLabel(); };
 $('daily').onclick = () => go('?daily=' + today());
-const randomLevel = () => go('?level=' + Math.random().toString(36).slice(2, 8));
+const randomLevel = () => go('?level=' + newSeed());
 $('random').onclick = randomLevel;
 $('challenge').onclick = () => go('?challenge=' + progress());
 $('next').onclick = () => mode === 'challenge' && g.state === 'won' ? go('?challenge=' + (+seed + 1)) : randomLevel();
