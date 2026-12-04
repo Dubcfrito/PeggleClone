@@ -342,7 +342,7 @@ for (const [extra, want] of [[true, null], [false, G.CLEAR_HOLE]]) {
   assert(!G.lastOrangeAhead(g), 'ball far from the last orange');
 }
 
-// Sick Shot: off the side of the bucket, off a wall, into the bucket. Never without the catch, and a plain catch isn't one.
+// Sick Shot: bounce up off the bucket, then land in it. Never without the catch, and a plain catch isn't one.
 {
   let sick = 0, plain = 0;
   for (let i = 0; i < 1500; i++) {

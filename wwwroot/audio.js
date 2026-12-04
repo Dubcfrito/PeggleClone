@@ -150,15 +150,47 @@ function piano(freq, { at = 0, vol = 0.5, len } = {}) {
   noise({ at, len: 0.03, vol: 0.05 * vol, freq: 2200, to: 900, type: 'bandpass', q: 1.5 });
 }
 
+// Peg hits as music. A shot climbs through a chord progression (C, Am, F, G, changing every three
+// hits) instead of marching up a scale: each new melody note is a tone of the current chord, near a
+// target that rises fast at first and ever more slowly towards a ceiling, so long shots keep
+// singing instead of running out of keyboard. Pegs hit together sound together: a chord with one
+// note per peg, rolled slightly like a hand on the keys. A soft bass note marks each chord change.
+const PROG = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]], CHORD_EVERY = 3;
+const MELODY_FROM = -5, MELODY_RISE = 29, MELODY_PACE = 13; // G3 up to about C6, half way by the 9th peg
+let melody = { prev: null, chord: -1 };
+function chordTones(chord) {
+  const out = [];
+  for (let oct = -3; oct <= 4; oct++) for (const t of chord) out.push(t + 12 * oct);
+  return out.sort((a, b) => a - b);
+}
+
 // Peg-hit voices. 'piano' is the default; 'arcade' is the original chiptune blip, kept to switch back to.
 const HIT_SOUND = 'piano';
+function playHits(hits) {
+  if (HIT_SOUND === 'arcade') return hits.forEach(HIT_SOUNDS.arcade);
+  const k = Math.min(hits.length, 8), last = hits[hits.length - 1].n - 1;
+  const ci = Math.floor((hits[0].n - 1) / CHORD_EVERY) % PROG.length, chord = PROG[ci], tones = chordTones(chord);
+  const ceiling = MELODY_FROM + MELODY_RISE, target = MELODY_FROM + MELODY_RISE * (1 - Math.exp(-last / MELODY_PACE));
+  // The lowest chord tone at the target, never the same note twice in a row; a chord change can step
+  // the line down a third, which is what keeps it sounding like a tune rather than a ladder. At the
+  // ceiling it walks down and back up the top three chord tones.
+  let top = tones.find(t => t >= target - 0.5 && t !== melody.prev);
+  if (top > ceiling + 1) {
+    const high = tones.filter(t => t <= ceiling + 1 && t !== melody.prev);
+    top = high[high.length - 1 - [0, 1, 2, 1][last % 4]];
+  }
+  melody.prev = top;
+  const notes = [top];
+  for (let i = tones.indexOf(top) - 1; notes.length < k && i >= 0; i--) notes.push(tones[i]);
+  const loud = hits.some(h => h.peg === 'orange') ? 1.15 : 1, each = 0.55 * loud / Math.sqrt(k);
+  notes.forEach((t, j) => { // rolled from the bottom up, a touch uneven like real fingers
+    const at = (notes.length - 1 - j) * 0.014 + Math.random() * 0.006;
+    piano(note(t), { at, vol: each * (j ? 0.8 : 1) * (0.9 + Math.random() * 0.2) });
+  });
+  if (hits.some(h => h.peg === 'purple')) piano(note(top + 12), { at: 0.05, vol: 0.22 }); // purple: a sparkle an octave up
+  if (ci !== melody.chord) { melody.chord = ci; piano(note(chord[0] - 24), { vol: 0.2, len: 2.2 }); }
+}
 const HIT_SOUNDS = {
-  piano: e => {
-    const i = Math.min(e.n - 1, 17), f = note(SCALE[i % 5] + 12 * Math.floor(i / 5));
-    piano(f, { vol: 0.55 });
-    if (e.peg === 'orange') piano(f * 1.25992, { at: 0.012, vol: 0.3 }); // a major third on top
-    if (e.peg === 'purple') { piano(f * 1.5, { at: 0.03, vol: 0.3 }); piano(f * 2, { at: 0.06, vol: 0.25 }); }
-  },
   arcade: e => {
     const i = Math.min(e.n - 1, 17);
     const f = note(SCALE[i % 5] + 12 * Math.floor(i / 5));
@@ -169,9 +201,16 @@ const HIT_SOUNDS = {
 };
 
 const SOUNDS = {
-  shoot: () => tone(520, { to: 130, len: 0.18, type: 'square', vol: 0.25 }),
+  // The cannon: a soft low thump, a puff of air rising behind the ball, and a quiet low G to set the key.
+  shoot: () => {
+    melody = { prev: null, chord: -1 };
+    if (HIT_SOUND === 'arcade') return tone(520, { to: 130, len: 0.18, type: 'square', vol: 0.25 });
+    tone(140, { len: 0.22, type: 'sine', vol: 0.55, to: 48 });
+    noise({ len: 0.32, vol: 0.16, freq: 500, to: 2600, type: 'bandpass', q: 0.8 });
+    piano(note(-17), { at: 0.02, vol: 0.16, len: 1.2 });
+  },
   // Each peg in a shot rings one step higher, on the piano (HIT_SOUND picks the voice).
-  hit: e => HIT_SOUNDS[HIT_SOUND](e),
+  hit: e => playHits([e]), // the page batches a frame's hits into one playHits call
   power: () => [0, 4, 7, 12, 16].forEach((n, i) => tone(note(n + 12), { at: i * 0.06, len: 0.2, type: 'square', vol: 0.2 })),
   bucket: () => [7, 12, 19].forEach((n, i) => tone(note(n), { at: i * 0.09, len: 0.3, type: 'triangle' })),
   // Beethoven's "Ode to Joy" (public domain), played by the synth.

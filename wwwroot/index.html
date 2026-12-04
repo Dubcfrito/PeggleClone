@@ -343,8 +343,9 @@ function explode(x, y, s = 1) {
 const banner2 = (text, sub, color) => banners.push({ text, sub, color, age: 0, slot: banners.length });
 
 function handleEvents() {
+  const hitsNow = []; // pegs lit this frame ring together as one chord
   for (const e of g.events.splice(0)) {
-    SOUNDS[e.type]?.(e);
+    if (e.type === 'hit') hitsNow.push(e); else SOUNDS[e.type]?.(e);
     buzz(e.type);
     if (e.type === 'touch' && zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); }
     if (e.type === 'hit' && e.last) { // the last orange peg: the biggest bang, and the camera lingers on it
@@ -380,6 +381,7 @@ function handleEvents() {
       }
     }
   }
+  if (hitsNow.length) playHits(hitsNow);
 }
 
 const FONT = '"Fredoka", "Trebuchet MS", system-ui, sans-serif';

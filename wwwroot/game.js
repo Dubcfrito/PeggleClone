@@ -37,8 +37,9 @@ const STYLES = {
   slide: { name: 'Super Slide', points: 2500 },         // rides bricks for 0.8s
   extreme: { name: 'Extreme Slide', points: 25000 },    // rides bricks for 2s
   skill: { name: 'Free Ball Skill', points: 10000 },    // lights 5+ pegs and lands in the bucket
-  sick: { name: 'Sick Shot', points: 25000 },           // off the bucket's side, off a wall, into the bucket
+  sick: { name: 'Sick Shot', points: 25000 },           // bounces up off the bucket's side, then lands in it
 };
+const SICK_BOUNCE = 60; // px/s upward after the bucket contact: a bounce, not a roll
 const LONG_SHOT = 350, RUSH = 5, SLIDE = 0.8, EXTREME_SLIDE = 2, SKILL_HITS = 5;
 const SPIN_STOP = 2.2, SPIN_TIME = 3.1, SPIN_SLICES = 8; // the air-ball wheel
 
@@ -378,7 +379,7 @@ function step(g) {
     moveBall(ball, g.pegs, STEP, p => {
       hitPeg(g, p, ball);
       ball.wall = false;
-      ball.sick = 0; // a peg breaks the bucket-wall-bucket chain
+      ball.sick = false; // a peg in between: it was a peg shot, not a bucket bounce
       if (p.a !== undefined) brick = true;
       // A fresh contact (new peg, or the same one after a gap) is an event the page can bang on.
       if (p !== ball.touchPeg || g.time - ball.touchT > 0.1) g.events.push({ type: 'touch', x: ball.x, y: ball.y, peg: p.type, ball });
@@ -402,9 +403,8 @@ function step(g) {
       ball.stall = 0;
       ball.lowestY = ball.y;
     }
-    // Sick Shot chain: 1 = bounced off the bucket, 2 = then off a side wall. Rattling on the rim on the way in still counts.
-    if (collideFloor(g, ball) && !g.fever && ball.sick !== 2) ball.sick = 1;
-    if (ball.sick === 1 && (ball.x <= BALL_R || ball.x >= W - BALL_R)) ball.sick = 2;
+    // Sick Shot: a real bounce up off the bucket's side or rim (not a graze on the way in), then the catch.
+    if (collideFloor(g, ball) && !g.fever && ball.vy < -SICK_BOUNCE) ball.sick = true;
     const bx = bucketX(g), half = bucketWidth(g) / 2;
     if (g.fever && ball.y > H + BALL_R) { // into a scoring hole
       const hole = clampTo(Math.floor(ball.x / HOLE_W), 0, 4), clear = g.pegs.every(p => p.hit);
@@ -417,7 +417,7 @@ function step(g) {
       g.shotCaught = true;
       g.message = 'Free ball!';
       if (g.shotHits >= SKILL_HITS) style(g, 'skill', ball.x, BUCKET_Y);
-      if (ball.sick === 2) style(g, 'sick', ball.x, BUCKET_Y);
+      if (ball.sick) style(g, 'sick', ball.x, BUCKET_Y);
       g.events.push({ type: 'bucket', x: ball.x, y: BUCKET_Y });
       g.balls.splice(g.balls.indexOf(ball), 1);
     } else if (ball.y > H + BALL_R && g.ghosts && ball.age <= 30) {
