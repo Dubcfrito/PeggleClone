@@ -334,6 +334,224 @@ public static class LevelGenerator
         return Math.Abs(k) < MinCurve ? null : Math.Clamp(k, -MaxCurve, MaxCurve);
     }
 
+
+    // A brick's two short edges: the centre of each and the direction the brick runs there.
+    static IEnumerable<(double x, double y, double t)> Ends(Peg p)
+    {
+        if (p.A is not double a) yield break;
+        double c = p.C ?? 0;
+        foreach (var k in new[] { -(double)BrickHalf, BrickHalf })
+        {
+            double along = c == 0 ? k : Math.Sin(k * c) / c, across = c == 0 ? 0 : (1 - Math.Cos(k * c)) / c;
+            yield return (p.X + Math.Cos(a) * along - Math.Sin(a) * across, p.Y + Math.Sin(a) * along + Math.Cos(a) * across, a + c * k);
+        }
+    }
+    // Two short edges touching (within 4px) must be in line: same direction either way round, within 0.1 rad.
+    static bool Crooked(Peg p, Peg q)
+    {
+        if (p.C == null && q.C == null) return false; // two plain bricks may meet at a corner
+        foreach (var e in Ends(p)) foreach (var f in Ends(q))
+            if (Dist(e.x - f.x, e.y - f.y) <= 4 && Math.Abs(Math.IEEERemainder(e.t - f.t, Math.PI)) > 0.1) return true;
+        return false;
+    }
+
+    // ---- Strokes: bricks laid nose to tail, so each one's short edge meets the next one's flush ----
+    // A shape's brick points are grouped into strokes (runs of neighbouring points that continue one
+    // line), split at sharp corners. Each stroke is then re-laid as a chain: every brick starts where
+    // the last one ended (plus a 1.5px seam), pointing the way the last one finished, and bends just
+    // enough to keep to the stroke's line. Straight runs come out as straight bricks.
+    const double Seam = 1.5, BrickLen = 2 * BrickHalf;
+
+    // A dense polyline with arc length, for walking along a stroke.
+    sealed class PathLine
+    {
+        readonly List<(double x, double y)> p; readonly List<double> s = [0];
+        public readonly bool Closed;
+        public double Length => s[^1];
+        public PathLine(List<(double x, double y)> pts, bool closed)
+        {
+            p = [.. pts];
+            if (closed) p.Add(pts[0]);
+            Closed = closed;
+            for (int i = 1; i < p.Count; i++) s.Add(s[^1] + Dist(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y));
+        }
+        public (double x, double y) At(double d)
+        {
+            if (Closed) d = ((d % Length) + Length) % Length; else d = Math.Clamp(d, 0, Length);
+            int lo = 0, hi = s.Count - 1;
+            while (hi - lo > 1) { int m = (lo + hi) / 2; if (s[m] <= d) lo = m; else hi = m; }
+            double seg = s[hi] - s[lo], t = seg < 1e-9 ? 0 : (d - s[lo]) / seg;
+            return (p[lo].x + (p[hi].x - p[lo].x) * t, p[lo].y + (p[hi].y - p[lo].y) * t);
+        }
+        public double Heading(double d)
+        {
+            double a = Closed ? d - 0.5 : Math.Max(0, d - 0.5), b = Closed ? d + 0.5 : Math.Min(Length, d + 0.5);
+            var (x1, y1) = At(a); var (x2, y2) = At(b);
+            return Math.Atan2(y2 - y1, x2 - x1);
+        }
+    }
+
+    // Catmull-Rom through the stroke's points, 8 steps a span, so curves are smooth to walk.
+    static List<(double x, double y)> Smooth(List<(double x, double y)> pts, bool closed)
+    {
+        var o = new List<(double x, double y)>();
+        int n = pts.Count;
+        (double x, double y) P(int i) => closed ? pts[((i % n) + n) % n] : pts[Math.Clamp(i, 0, n - 1)];
+        int spans = closed ? n : n - 1;
+        for (int i = 0; i < spans; i++)
+            for (int k = 0; k < 8; k++)
+            {
+                double t = k / 8.0, t2 = t * t, t3 = t2 * t;
+                var (a, b, c, d) = (P(i - 1), P(i), P(i + 1), P(i + 2));
+                o.Add((0.5 * (2 * b.x + (-a.x + c.x) * t + (2 * a.x - 5 * b.x + 4 * c.x - d.x) * t2 + (-a.x + 3 * b.x - 3 * c.x + d.x) * t3),
+                       0.5 * (2 * b.y + (-a.y + c.y) * t + (2 * a.y - 5 * b.y + 4 * c.y - d.y) * t2 + (-a.y + 3 * b.y - 3 * c.y + d.y) * t3)));
+            }
+        if (!closed) o.Add(pts[^1]);
+        return o;
+    }
+
+    // Lays bricks along a path. Closed paths, and paths anchored at both ends (to the centre line), share
+    // their slack out as slightly wider seams; one anchored end starts the chain there; free ends centre it.
+    // heading: forces the first brick's direction (a chain starting on the centre line points straight across it).
+    static List<(double x, double y, double a, double? c)> LayChain(PathLine path, bool anchorStart, bool anchorEnd, double? heading = null)
+    {
+        var o = new List<(double, double, double, double?)>();
+        double L = path.Length, seam = Seam, start;
+        int n;
+        if (path.Closed || (anchorStart && anchorEnd))
+        {
+            n = (int)(L / (BrickLen + Seam));
+            if (n < 1) return o;
+            seam = L / n - BrickLen;
+            start = path.Closed ? 0 : seam / 2;
+        }
+        else
+        {
+            n = Math.Max(L >= 20 ? 1 : 0, (int)((L + Seam) / (BrickLen + Seam)));
+            double run = n * BrickLen + (n - 1) * Seam;
+            start = anchorStart ? Seam / 2 : anchorEnd ? L - Seam / 2 - run : (L - run) / 2;
+        }
+        double x = path.At(start).x, y = path.At(start).y, th = heading ?? path.Heading(start + 1), d = start;
+        for (int i = 0; i < n; i++)
+        {
+            // Bend so the brick finishes pointing the way the stroke does at its far end, nudged back
+            // toward the line if the chain has drifted off it; within the tightest bend allowed.
+            var (px, py) = path.At(d); double h = path.Heading(d);
+            double drift = -(x - px) * Math.Sin(h) + (y - py) * Math.Cos(h); // + = off to the left
+            double k = Math.Clamp((Math.IEEERemainder(path.Heading(d + BrickLen) - th, 2 * Math.PI) - 0.03 * drift) / BrickLen, -MaxCurve, MaxCurve);
+            if (Math.Abs(k) < MinCurve) k = 0;
+            (double x, double y) Walk(double len) => k == 0
+                ? (x + len * Math.Cos(th), y + len * Math.Sin(th))
+                : (x + (Math.Sin(th + k * len) - Math.Sin(th)) / k, y - (Math.Cos(th + k * len) - Math.Cos(th)) / k);
+            var mid = Walk(BrickHalf);
+            o.Add((mid.x, mid.y, th + k * BrickHalf, k == 0 ? null : k));
+            var end = Walk(BrickLen);
+            th += k * BrickLen;
+            x = end.x + seam * Math.Cos(th); y = end.y + seam * Math.Sin(th);
+            d += BrickLen + seam;
+        }
+        return o;
+    }
+
+    // Turns a shape's points into chains of bricks (and leaves round pegs as they are). centred: the
+    // shape has been cut to its left half; strokes that reach the centre line are carried to it, so the
+    // mirrored half meets them edge to edge.
+    static List<(double x, double y, double? a, double? c)> Chains(List<(double x, double y, double? a)> pts, bool centred)
+    {
+        var o = new List<(double x, double y, double? a, double? c)>();
+        bool Near((double x, double y, double? a) p, (double x, double y, double? a) q) => Dist(q.x - p.x, q.y - p.y) <= Spacing * 1.6;
+        bool Joins((double x, double y, double? a) p, (double x, double y, double? a) q)
+        {
+            if (!Near(p, q) || Math.Abs(Math.IEEERemainder(q.a!.Value - p.a!.Value, 2 * Math.PI)) > 0.5) return false;
+            double d = Dist(q.x - p.x, q.y - p.y);
+            return d < 1 || Math.Abs(Math.IEEERemainder(Math.Atan2(q.y - p.y, q.x - p.x) - p.a.Value, 2 * Math.PI)) < 0.6;
+        }
+        // Runs of neighbouring brick points.
+        var runs = new List<List<(double x, double y, double? a)>>();
+        foreach (var p in pts)
+        {
+            if (p.a == null) { o.Add((p.x, p.y, null, null)); continue; }
+            if (runs.Count > 0 && runs[^1].Count > 0 && Near(runs[^1][^1], p)) runs[^1].Add(p); else runs.Add([p]);
+        }
+        foreach (var run0 in runs)
+        {
+            var run = run0;
+            if (run.Count == 1) { o.Add((run[0].x, run[0].y, run[0].a, null)); continue; }
+            bool loop = run.Count >= 5 && Near(run[^1], run[0]);
+            if (loop && Dist(run[^1].x - run[0].x, run[^1].y - run[0].y) < 5) run = run.Take(run.Count - 1).ToList(); // repeated start
+            var breaks = Enumerable.Range(1, run.Count - 1).Where(i => !Joins(run[i - 1], run[i])).ToList();
+            if (loop && !Joins(run[^1], run[0])) breaks.Insert(0, 0);
+            if (loop && breaks.Count == 0) { o.AddRange(LayChain(new PathLine(Smooth(run.Select(p => (p.x, p.y)).ToList(), true), true), false, false).Select(b => (b.x, b.y, (double?)b.a, b.c))); continue; }
+            if (loop) { int b0 = breaks[0]; run = run.Skip(b0).Concat(run.Take(b0)).ToList(); breaks = breaks.Select(b => (b - b0 + run.Count) % run.Count).Where(b => b > 0).ToList(); }
+            var cuts = new List<int> { 0 }; cuts.AddRange(breaks); cuts.Add(run.Count);
+            var segs = Enumerable.Range(0, cuts.Count - 1).Select(i => run.GetRange(cuts[i], cuts[i + 1] - cuts[i])).Where(g => g.Count > 0).ToList();
+            bool Straight(List<(double x, double y, double? a)> g) => g.All(p => Math.Abs(Math.IEEERemainder(p.a!.Value - g[0].a!.Value, 2 * Math.PI)) < 1e-3);
+            // Where two straight sides' lines cross: the corner they share.
+            (double x, double y)? Corner(List<(double x, double y, double? a)> g, List<(double x, double y, double? a)> h)
+            {
+                double a1 = g[0].a!.Value, a2 = h[0].a!.Value, den = Math.Cos(a1) * Math.Sin(a2) - Math.Sin(a1) * Math.Cos(a2);
+                if (Math.Abs(den) < 0.05) return null;
+                double t = ((h[0].x - g[0].x) * Math.Sin(a2) - (h[0].y - g[0].y) * Math.Cos(a2)) / den;
+                var c = (x: g[0].x + t * Math.Cos(a1), y: g[0].y + t * Math.Sin(a1));
+                return Dist(c.x - g[^1].x, c.y - g[^1].y) < Spacing * 1.2 && Dist(c.x - h[0].x, c.y - h[0].y) < Spacing * 1.2 ? c : null;
+            }
+            for (int si = 0; si < segs.Count; si++)
+            {
+                var g = segs[si];
+                var prev = si > 0 ? segs[si - 1] : loop ? segs[^1] : null;
+                var next = si + 1 < segs.Count ? segs[si + 1] : loop ? segs[0] : null;
+                var line = g.Select(p => (p.x, p.y)).ToList();
+                bool straight = Straight(g);
+                bool anchorS = false, anchorE = false;
+                if (straight)
+                {
+                    // Carry straight sides out to their corners, less a brick's half-thickness so neighbours don't collide.
+                    double ux = Math.Cos(g[0].a!.Value), uy = Math.Sin(g[0].a!.Value);
+                    if (prev != null && Straight(prev) && Corner(prev, g) is var (cx0, cy0)) line[0] = (cx0 + ux * (BrickR + 1), cy0 + uy * (BrickR + 1));
+                    if (next != null && Straight(next) && Corner(g, next) is var (cx1, cy1)) line[^1] = (cx1 - ux * (BrickR + 1), cy1 - uy * (BrickR + 1));
+                    if (line.Count == 1) line.Add((line[0].x + ux * 0.01, line[0].y + uy * 0.01));
+                    line = [line[0], line[^1]];
+                }
+                if (centred)
+                {
+                    // Ends near the centre line, heading across it, are carried to it and anchored there.
+                    for (int end = 0; end < 2; end++)
+                    {
+                        if ((end == 0 ? prev : next) != null) continue;
+                        var (ex, ey) = end == 0 ? line[0] : line[^1];
+                        var (ox, oy) = end == 0 ? line[Math.Min(1, line.Count - 1)] : line[Math.Max(0, line.Count - 2)];
+                        double dx = ex - ox, dy = ey - oy, dl = Dist(dx, dy);
+                        // Only ends crossing it squarely (within 20 degrees); oblique ends (a V or an X) stay free.
+                        if (dl < 1e-6 || ex < W / 2 - Spacing * 1.6 || dx / dl < 0.94) continue;
+                        double t = (W / 2 - ex) / (dx / dl);
+                        var to = (ex + dx / dl * t, ey + dy / dl * t);
+                        if (end == 0) { line.Insert(0, to); anchorS = true; } else { line.Add(to); anchorE = true; }
+                    }
+                }
+                var dense = straight ? line : Smooth(line, false);
+                if (new PathLine(dense, false).Length < 20) { foreach (var p in g) o.Add((p.x, p.y, p.a, null)); continue; }
+                // Chains on the centre line start there, pointing straight across it (away from the middle), so
+                // the mirrored half continues them flush. Anchored at both ends: two chains meeting halfway.
+                var halves = new List<List<(double x, double y)>>();
+                if (anchorS && anchorE)
+                {
+                    var whole = new PathLine(dense, false);
+                    var a = new List<(double x, double y)>(); double acc = 0; int cut = 0;
+                    for (int i = 0; i < dense.Count; i++) { if (i > 0) acc += Dist(dense[i].x - dense[i - 1].x, dense[i].y - dense[i - 1].y); if (acc <= whole.Length / 2) cut = i; }
+                    halves.Add(dense.Take(cut + 1).Append(whole.At(whole.Length / 2)).ToList());
+                    halves.Add(dense.Skip(cut + 1).Prepend(whole.At(whole.Length / 2)).Reverse().ToList());
+                }
+                else halves.Add(anchorE ? Enumerable.Reverse(dense).ToList() : dense);
+                foreach (var h in halves)
+                {
+                    bool anchored = anchorS || anchorE;
+                    o.AddRange(LayChain(new PathLine(h, false), anchored, anchorS && anchorE, anchored ? Math.PI : null).Select(b => (b.x, b.y, (double?)b.a, b.c)));
+                }
+            }
+        }
+        return o;
+    }
+
     // The board is split into 2-4 horizontal bands with clear lanes between them. Each band holds
     // one centred shape, a mirrored pair, or a small centre piece flanked by a pair. Each shape is
     // all bricks or all round pegs, so the layout reads at a glance.
@@ -357,6 +575,7 @@ public static class LevelGenerator
             var peg = new Peg(Math.Round(x, 2), Math.Round(y, 2), a is double v ? Math.Round(v, 3) : null, "blue", c is double k ? Math.Round(k, 4) : null);
             var mine = Samples(peg).ToList();
             if (mine.Any(m => m.x < 45 || m.x > W - 45 || m.y < 125 || m.y > 495)) return;
+            if (!oldDaily && peg.A != null && pegs.Any(q => q.A != null && Crooked(peg, q))) return; // edges that don't line up: leave a gap
             for (int i = 0; i < pegs.Count; i++)
             {
                 // Same shape may sit close; different shapes keep a gap the ball fits through.
@@ -374,6 +593,16 @@ public static class LevelGenerator
             used.Add(kind);
             bool bricks = kind is Posts or Sunburst or Rows || kind is not (Grid or Halo) && rng.Next() < 0.6;
             var pts = Shape(rng, kind, cx, cy, rx, ry).ToList();
+            // Since daily-2026-12-06 brick shapes are laid as flush chains; older dailies keep the old layout.
+            if (bricks && !oldDaily && kind is not (Posts or Sunburst or Rows))
+            {
+                foreach (var (x, y, a, c) in Chains(centred ? pts.Where(p => p.x <= W / 2 + 1).ToList() : pts, centred))
+                {
+                    Add(x, y, a, c);
+                    Add(W - x, y, a is double v ? Math.PI - v : null, -c);
+                }
+                return;
+            }
             for (int i = 0; i < pts.Count; i++)
             {
                 var (x, y, a) = pts[i];
@@ -479,6 +708,20 @@ public static class LevelGenerator
             if (Array.IndexOf(Powers, Generate($"daily-2026-12-0{d}").Power) >= OldPowers) throw new Exception("an old daily got a new power");
         var names = Enumerable.Range(0, 300).SelectMany(i => Generate("shape" + i).Name.Split(" · ")).ToHashSet();
         foreach (var n in Names.Skip(OldKinds)) if (!names.Contains(n)) throw new Exception($"shape {n} never placed");
+        // Brick ends that touch must meet face to face: same direction (either way round), within 0.1 rad.
+        int joints = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            var lv = Generate("flush" + i);
+            var bricks = lv.Pegs.Where(p => p.A != null).ToList();
+            for (int a = 0; a < bricks.Count; a++)
+                for (int b = a + 1; b < bricks.Count; b++)
+                {
+                    if (Crooked(bricks[a], bricks[b])) throw new Exception($"flush{i} [{lv.Name}]: crooked joint {bricks[a]} / {bricks[b]}");
+                    if ((bricks[a].C != null || bricks[b].C != null) && Ends(bricks[a]).Any(e => Ends(bricks[b]).Any(f => Dist(e.x - f.x, e.y - f.y) <= 4))) joints++;
+                }
+        }
+        if (joints < 500) throw new Exception($"only {joints} curved joints in 300 levels");
         if (railed < 90 || railed > 210) throw new Exception($"{railed} of 300 levels have rails");
         if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
         Console.WriteLine("selftest ok");
