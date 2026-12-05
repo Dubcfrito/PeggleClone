@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24103f">
+<title>Pegfall · All levels</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --gold: #ffe14d; --ink: #2a1204; --cell: 106px; --first: 200px; }
+  body { margin: 0; min-height: 100dvh; color: #fff; font: 500 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+         background: radial-gradient(ellipse at 50% -10%, #5a2a8a, #24103f 55%, #0b0518) fixed; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 20px 6px; max-width: 1400px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 34px; font-weight: 700; color: var(--gold); text-shadow: 0 3px 0 var(--ink); letter-spacing: .02em; }
+  header p { margin: 0; color: #ffe9f6cc; flex: 1 1 260px; }
+  a.btn, button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; text-decoration: none;
+           padding: 8px 20px; border-radius: 99px; border: 2px solid var(--ink); text-shadow: 0 1px 0 #3a0a30, 0 2px 4px #0008;
+           background: linear-gradient(#ffffff55, #ffffff10 48%, #ffffff00 52%) padding-box, linear-gradient(#d24aa2, #9a2078 55%, #6a0f52) padding-box;
+           box-shadow: inset 0 0 0 1.5px #ffe08a, inset 0 0 0 3px #a8661a, 0 4px 0 var(--ink), 0 8px 18px #000a; }
+  button[aria-pressed="false"] { filter: saturate(.35) brightness(.8); }
+  a.btn:focus-visible, button:focus-visible, td a:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
+  .tabs { display: flex; gap: 10px; flex-wrap: wrap; padding: 8px 20px 14px; max-width: 1400px; margin: 0 auto; }
+  .wrap { max-width: 1400px; margin: 0 auto 30px; padding: 0 12px; }
+  .scroll { overflow: auto; max-height: calc(100dvh - 160px); border-radius: 18px; border: 3px solid var(--ink);
+            box-shadow: inset 0 0 0 3px #f2c453, 0 20px 60px #000c; background: #170a2ccc; }
+  table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
+  th, td { padding: 0; }
+  thead th { position: sticky; top: 0; z-index: 2; background: linear-gradient(#5a1f6e, #3a0f4a); border-bottom: 2px solid #f2c45388;
+             width: var(--cell); min-width: var(--cell); vertical-align: bottom; padding: 6px 4px 8px; font-weight: 600; }
+  thead th canvas { display: block; margin: 0 auto 2px; width: 64px; height: 64px; }
+  thead th .who { font-size: 14px; color: #fff; line-height: 1.1; }
+  thead th .pow { font-size: 11.5px; color: #ffd08a; line-height: 1.15; }
+  th.lvl, td.lvl { position: sticky; left: 0; z-index: 1; width: var(--first); min-width: var(--first); text-align: left; }
+  thead th.lvl { z-index: 3; padding-left: 14px; font-size: 13px; color: #ffe9a0; vertical-align: middle; }
+  td.lvl { background: #2a1240; padding: 8px 12px 8px 14px; border-right: 2px solid #f2c45366; }
+  td.lvl b { display: block; font-size: 15px; color: #fff; }
+  td.lvl span { display: block; font-size: 12px; color: #ffe9f6aa; line-height: 1.25; }
+  tbody tr:nth-child(even) td { background-color: #ffffff08; }
+  tbody tr:nth-child(even) td.lvl { background: #321850; }
+  tbody tr.group td { position: sticky; left: 0; background: #0b0518; color: var(--gold); font-weight: 700; font-size: 16px;
+                      padding: 10px 14px 6px; letter-spacing: .06em; text-transform: uppercase; }
+  td.c { border-left: 1px solid #ffffff10; }
+  td.c a { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; min-height: 50px; padding: 6px 4px;
+           color: inherit; text-decoration: none; border-radius: 10px; margin: 3px; transition: background .12s, transform .12s; }
+  td.c a:hover { background: #ffffff1a; transform: translateY(-1px); }
+  td.c .pts { font-weight: 700; font-size: 15px; color: var(--gold); text-shadow: 0 1px 0 var(--ink); font-variant-numeric: tabular-nums; }
+  td.c .name { font-size: 12.5px; color: #ffe9f6; max-width: calc(var(--cell) - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.c .play { font-size: 12.5px; color: #ffffffa8; }
+  td.c a:hover .play { color: #fff; }
+  td.c.own a { box-shadow: inset 0 0 0 2px #f2c45399; background: #f2c45314; }
+  td.c.me .name { color: #8dff6a; }
+  .own-tag { font-size: 11px; color: #ffd75e; letter-spacing: .05em; }
+  .legend { color: #ffe9f6dd; font-size: 13px; padding: 10px 6px; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; box-shadow: inset 0 0 0 2px #f2c45399; background: #f2c45314; }
+  #status { padding: 30px; text-align: center; color: #ffe9f6cc; }
+  @media (max-width: 700px) { :root { --cell: 96px; --first: 150px; } h1 { font-size: 26px; } td.lvl span { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>All levels</h1>
+  <p>Every level with every character, and the best score on each. Pick any cell to play that level as that character.</p>
+  <a class="btn" href="./">Back to the game</a>
+</header>
+<div class="tabs" role="group" aria-label="Show">
+  <button data-kind="daily" aria-pressed="true">Dailies</button>
+  <button data-kind="challenge" aria-pressed="true">Challenges</button>
+  <button data-kind="level" aria-pressed="true">Random levels</button>
+</div>
+<div class="wrap">
+  <div class="scroll"><table><thead><tr id="head"><th class="lvl" scope="col">Level</th></tr></thead><tbody id="body"></tbody></table>
+    <div id="status">Loading…</div></div>
+  <div class="legend"><i></i> the level's own character · names in green are you</div>
+</div>
+<script src="game.js"></script>
+<script src="art.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let me = 'Guest';
+try { me = JSON.parse(localStorage.getItem('pegfall:data'))?.current || me; } catch {}
+const show = { daily: true, challenge: true, level: true };
+const GROUPS = { daily: 'Dailies', challenge: 'Challenges', level: 'Random levels played' };
+let data = null;
+
+// Where a level lives in the game's URL, played as `power` (the level's own character needs no &as).
+function href(id, power, own) {
+  const i = id.indexOf('-'), mode = id.slice(0, i), seed = id.slice(i + 1);
+  return `./?${mode}=${encodeURIComponent(seed)}${power === own ? '' : `&as=${power}`}`;
+}
+const titleOf = id => { const i = id.indexOf('-'); return `${id[0].toUpperCase()}${id.slice(1, i)} ${id.slice(i + 1)}`; };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+function header(powers) {
+  const row = $('head');
+  for (const p of powers) {
+    const c = CHARACTERS[p], cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    drawCharacter(cv.getContext('2d'), p, 64, 66, 50, 0, 1.2);
+    row.append(el('th', { scope: 'col', title: `${c.power}: ${c.blurb}` }, cv, el('div', { className: 'who', textContent: c.name }), el('div', { className: 'pow', textContent: c.power })));
+  }
+}
+
+function render() {
+  const body = $('body');
+  body.replaceChildren();
+  let shown = 0;
+  for (const kind of ['daily', 'challenge', 'level']) {
+    if (!show[kind]) continue;
+    const list = data.levels.filter(l => l.id.startsWith(kind + '-'));
+    if (!list.length) continue;
+    body.append(el('tr', { className: 'group' }, el('td', { colSpan: 1, textContent: GROUPS[kind] }), ...data.powers.map(() => el('td'))));
+    for (const l of list) {
+      shown++;
+      const tr = el('tr', {}, el('td', { className: 'lvl' }, el('b', { textContent: titleOf(l.id) }), el('span', { textContent: l.name })));
+      for (const p of data.powers) {
+        const best = l.best[p], own = p === l.power;
+        const a = el('a', { href: href(l.id, p, l.power), title: `Play ${titleOf(l.id)} as ${CHARACTERS[p].name}` });
+        if (best) a.append(el('span', { className: 'pts', textContent: best.score.toLocaleString() }), el('span', { className: 'name', textContent: best.player }));
+        else a.append(el('span', { className: 'play', textContent: 'Play' }));
+        if (own) a.append(el('span', { className: 'own-tag', textContent: '★ OWN' }));
+        tr.append(el('td', { className: `c${own ? ' own' : ''}${best?.player === me ? ' me' : ''}` }, a));
+      }
+      body.append(tr);
+    }
+  }
+  $('status').textContent = shown ? '' : 'Nothing to show.';
+  $('status').hidden = !!shown;
+}
+
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => {
+  show[b.dataset.kind] = !show[b.dataset.kind];
+  b.setAttribute('aria-pressed', show[b.dataset.kind]);
+  if (data) render();
+};
+
+fetch('api/levels').then(r => { if (!r.ok) throw r.status; return r.json(); }).then(d => {
+  data = d;
+  header(d.powers);
+  render();
+}).catch(() => { $('status').textContent = 'Cannot reach the level server.'; });
+</script>
+</body>
+</html>

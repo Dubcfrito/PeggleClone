@@ -85,6 +85,7 @@
   <button id="retry">Restart</button>
   <button id="who"></button>
   <button id="board">Scoreboard</button>
+  <button id="levels">All levels</button>
   <button id="mute"></button>
   <button id="full" hidden>Full screen</button>
 </nav>
@@ -156,10 +157,11 @@ const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: M
   vy: -(6 + Math.random() * 14), sway: 6 + Math.random() * 12, ph: Math.random() * 7, tw: 1 + Math.random() * 2 }));
 
 // URL is the source of truth: ?daily=YYYY-MM-DD, ?level=SEED or ?challenge=N; nothing = today's daily.
+// &as=CHARACTER plays it with any character instead of the level's own (scores are kept per character).
 // Once today's daily is played in this browser, opening the bare site or reloading any page but a
 // challenge deals a fresh random board instead (the Daily button and shared links still work).
 const DAILY_DONE = 'pegfall:dailyDone', newSeed = () => Math.random().toString(36).slice(2, 8);
-let firstLoad = true;
+let firstLoad = true, playAs = null;
 function load() {
   let q = new URLSearchParams(location.search);
   if (firstLoad) {
@@ -172,6 +174,7 @@ function load() {
       history.replaceState(null, '', '?' + q);
     }
   }
+  playAs = CHARACTERS[q.get('as')] ? q.get('as') : null;
   if (q.has('challenge')) {
     mode = 'challenge';
     seed = String(Math.min(9999, Math.max(1, parseInt(q.get('challenge')) || 1)));
@@ -228,7 +231,7 @@ async function start() {
   try {
     const level = await api(`level/${board()}`);
     if (id !== loadId) return; // another level was requested meanwhile
-    g = createGame(board(), level);
+    g = createGame(board(), level, playAs);
   } catch {
     if (id === loadId) loadMsg = 'Cannot reach the level server';
     return;
@@ -245,7 +248,7 @@ async function start() {
   shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
   booms = []; banners = []; holeFlash = [];
   best = 0;
-  api(`scores?board=${board()}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
+  api(`scores?board=${board()}&power=${g.power}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
 
 function go(query) {
@@ -260,13 +263,13 @@ let shareMessage = '';
 async function finish() {
   ended = true;
   let standing = null;
-  try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won' }); } catch {}
+  try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won', power: g.power }); } catch {}
   best = Math.max(best, g.score);
   if (mode === 'challenge' && g.state === 'won') {
     try { localStorage.setItem('pegfall:challenge', Math.max(progress(), +seed + 1)); } catch {}
   }
   if (mode === 'daily' && seed === today()) try { localStorage.setItem(DAILY_DONE, today()); } catch {}
-  const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}`;
+  const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}${playAs ? `&as=${playAs}` : ''}`;
   shareMessage = shareText(g, `${title()} (${db.current})`, url);
   $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
   const r = rank(g), n = x => x.toLocaleString();
@@ -1289,12 +1292,12 @@ function rows(ol, items) {
   if (!items.length) ol.textContent = 'No scores yet.';
 }
 async function showScores() {
-  $('sbTitle').textContent = title();
+  $('sbTitle').textContent = `${title()} · ${CHARACTERS[g?.power]?.name ?? ''}`;
   rows($('sbLevel'), []);
   rows($('sbAll'), []);
   $('scores').showModal();
   try {
-    const r = await api(`scores?board=${board()}`);
+    const r = await api(`scores?board=${board()}${g ? `&power=${g.power}` : ''}`);
     rows($('sbLevel'), r.level.map((x, i) => [`${i + 1}. ${x.player}`, x.score.toLocaleString(), x.player === db.current]));
     rows($('sbAll'), r.allTime.map((x, i) => [`${i + 1}. ${x.player} · ${boardName(x.board)}`, x.score.toLocaleString(), x.player === db.current]));
   } catch { $('sbLevel').textContent = 'Cannot reach the server.'; }
@@ -1304,6 +1307,7 @@ $('padd').onclick = addPlayer;
 $('pname').onkeydown = e => { if (e.key === 'Enter') addPlayer(); };
 $('pclose').onclick = () => $('players').close();
 $('board').onclick = showScores;
+$('levels').onclick = () => { location.href = 'levels.html'; };
 const nav = $('nav'), menuBtn = $('menuBtn');
 const setMenu = open => { nav.classList.toggle('open', open); menuBtn.setAttribute('aria-expanded', open); };
 menuBtn.onclick = () => setMenu(!nav.classList.contains('open'));

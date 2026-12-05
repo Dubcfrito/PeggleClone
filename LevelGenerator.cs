@@ -60,7 +60,7 @@ public static class LevelGenerator
     }
     // The last four powers arrived with the shapes after daily-2026-12-05; older dailies keep the first six (OldPowers),
     // so the pick (the last rng call) stays the same for them.
-    static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide", "gold", "zap", "spring", "magnet"];
+    public static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide", "gold", "zap", "spring", "magnet"];
     const int OldPowers = 6;
     const double Spacing = 37; // centre-to-centre along a shape
 

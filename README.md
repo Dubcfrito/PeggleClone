@@ -40,3 +40,10 @@ so the "Share score" button can copy to the clipboard.
 - Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `6.jpg`; missing ones fall back to drawn scenery.
   They are resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch
   (https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack), which the page says may be used any way you like.
+
+## All levels page
+
+`/levels.html` lists every daily so far, the challenges (to one past the furthest scored), and every
+random level someone has scored on, with the best score and player for each of the ten characters
+(`GET /api/levels`). Any level can be played as any character with `&as=<power>` (e.g. `?daily=2026-12-04&as=zap`);
+scores are kept per level and character. Scores saved before this count for the level's own character.
