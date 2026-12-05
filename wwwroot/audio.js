@@ -9,6 +9,7 @@ function unlockAudio() {
     master = audio.createGain();
     master.gain.value = 0.25;
     master.connect(audio.destination);
+    loadSamples();
   }
   if (audio.state === 'suspended') audio.resume();
 }
@@ -124,8 +125,25 @@ function rockGuitar(chords, vol = 0.2) {
   src.connect(drive).connect(amp).connect(lowcut).connect(body).connect(cab).connect(cab2).connect(out).connect(master);
   src.start(audio.currentTime);
 }
-// The Sick Shot: two rock chords, a short D5 stab and an E5 left to ring.
+// Recorded sounds (credits in sounds/CREDITS.txt), fetched once a click has unlocked audio.
+const SAMPLES = { riff: 'sounds/sick-riff.mp3' }, sampleBuf = {};
+function loadSamples() {
+  for (const [key, url] of Object.entries(SAMPLES))
+    fetch(url).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(d => { sampleBuf[key] = d; }).catch(() => {});
+}
+function playSample(key, vol = 1) {
+  if (!audio || muted || !sampleBuf[key]) return false;
+  const src = audio.createBufferSource(), g = audio.createGain();
+  src.buffer = sampleBuf[key];
+  g.gain.value = vol;
+  src.connect(g).connect(master);
+  src.start();
+  return true;
+}
+
+// The Sick Shot: a real distorted guitar, B5 then A5 (a recording); the synth below stands in until it has loaded.
 function riff() {
+  if (playSample('riff', 0.7)) return;
   const D5 = [73.42, 110, 146.83], E5 = [82.41, 123.47, 164.81];
   rockGuitar([[D5, 0, 0.22, 0.6], [E5, 0.26, 1.5, 1]]);
 }

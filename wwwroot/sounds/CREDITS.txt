@@ -1,0 +1,7 @@
+sick-riff.mp3
+  Cut from "Double tracked distorted electric guitar playing chords.ogg" by Skimel,
+  https://commons.wikimedia.org/wiki/File:Double_tracked_distorted_electric_guitar_playing_chords.ogg
+  Licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+  Changes: the first two chords (B5, A5) trimmed from 0.112-0.53 s and 1.682-2.9 s,
+  faded in/out, joined, loudness-normalised and encoded as MP3. This clip is shared
+  under the same licence.
