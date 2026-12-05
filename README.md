@@ -32,6 +32,8 @@ so the "Share score" button can copy to the clipboard.
   Style shots and their values are in `STYLES` in `wwwroot/game.js`.
 - Sounds are synthesised in `wwwroot/audio.js`, except the Sick Shot guitar, `wwwroot/sounds/sick-riff.mp3`:
   cut from a recording by Skimel on Wikimedia Commons, CC BY-SA 4.0 (details in `wwwroot/sounds/CREDITS.txt`).
+  Flower Fever plays `wwwroot/sounds/fever-ode.mp3`, Beethoven's Ode to Joy cut from a public-domain
+  US Navy Band recording (also in `CREDITS.txt`).
 - Level shapes 21+ (Hourglass, Infinity, Fish, Crown, Smile) only appear in dailies after 2026-12-05, so earlier daily boards never change.
 - Players are just names kept in each browser; anyone can use any name.
 - Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots may not play out identically across devices.

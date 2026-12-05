@@ -5,3 +5,10 @@ sick-riff.mp3
   Changes: the first two chords (B5, A5) trimmed from 0.112-0.53 s and 1.682-2.9 s,
   faded in/out, joined, loudness-normalised and encoded as MP3. This clip is shared
   under the same licence.
+
+fever-ode.mp3
+  Cut from "Anthem of Europe (US Navy instrumental short version).ogg", performed by the
+  United States Navy Band, https://commons.wikimedia.org/wiki/File:Anthem_of_Europe_(US_Navy_instrumental_short_version).ogg
+  Public domain: a work of the US federal government; Beethoven's Ode to Joy (1824) is
+  itself public domain. Changes: 2.35-17.65 s (the theme, twice), faded out,
+  loudness-normalised and encoded as MP3.

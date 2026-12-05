@@ -239,6 +239,7 @@ async function start() {
   popups = [];
   sparks = [];
   litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap(); bolts = [];
+  stopMusic();
   feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
   barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
   shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
@@ -379,7 +380,7 @@ function handleEvents() {
   for (const e of g.events.splice(0)) {
     if (e.type === 'hit') hitsNow.push(e); else SOUNDS[e.type]?.(e);
     buzz(e.type);
-    if (e.type === 'touch' && zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); }
+    if (e.type === 'touch') { if (zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); } else SOUNDS.thud(); }
     if (e.type === 'hit' && e.last) { // the last orange peg: the biggest bang, and the camera lingers on it
       explode(e.x, e.y, 2.4);
       SOUNDS.boom({ big: true });
@@ -1161,6 +1162,8 @@ function animate(dt) {
   banners.forEach((b, i) => { b.slot = Math.min(b.slot, i); });
   animateGauges(dt);
   shake *= Math.exp(-dt * 12);
+  // Flower Fever rumbles the whole board while the ball is still falling, pulsing on the beat.
+  if (g.fever && g.state === 'flying' && !calm.matches) shake = Math.max(shake, 4 + 2.5 * Math.abs(Math.sin(clock * 6.5)));
   for (const r of rings) r.age += dt;
   rings = rings.filter(r => r.age < 0.35);
   for (const b of bolts) b.age += dt;

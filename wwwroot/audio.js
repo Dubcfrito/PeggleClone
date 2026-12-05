@@ -126,7 +126,7 @@ function rockGuitar(chords, vol = 0.2) {
   src.start(audio.currentTime);
 }
 // Recorded sounds (credits in sounds/CREDITS.txt), fetched once a click has unlocked audio.
-const SAMPLES = { riff: 'sounds/sick-riff.mp3' }, sampleBuf = {};
+const SAMPLES = { riff: 'sounds/sick-riff.mp3', fever: 'sounds/fever-ode.mp3' }, sampleBuf = {};
 function loadSamples() {
   for (const [key, url] of Object.entries(SAMPLES))
     fetch(url).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(d => { sampleBuf[key] = d; }).catch(() => {});
@@ -138,7 +138,13 @@ function playSample(key, vol = 1) {
   g.gain.value = vol;
   src.connect(g).connect(master);
   src.start();
-  return true;
+  return src; // truthy, and stoppable
+}
+// Flower Fever plays Beethoven's Ode to Joy (a public-domain US Navy Band recording); a restart cuts it off.
+let feverSrc = null;
+function stopMusic() {
+  try { feverSrc?.stop(); } catch {}
+  feverSrc = null;
 }
 
 // The Sick Shot: a real distorted guitar, B5 then A5 (a recording); the synth below stands in until it has loaded.
@@ -236,7 +242,12 @@ const SOUNDS = {
     [36, 43, 48].forEach((n, i) => tone(note(n), { at: 0.25 + i * 0.1, len: 1, vol: 0.05 }));
   },
   // Beethoven's "Ode to Joy" (public domain), played by the synth.
-  fever: () => [4, 4, 5, 7, 7, 5, 4, 2, 0, 0, 2, 4, 4, 2, 2].forEach((n, i) => {
+  fever: () => {
+    stopMusic();
+    if ((feverSrc = playSample('fever', 0.8))) return;
+    SOUNDS.feverSynth(); // until the recording has loaded
+  },
+  feverSynth: () => [4, 4, 5, 7, 7, 5, 4, 2, 0, 0, 2, 4, 4, 2, 2].forEach((n, i) => {
     tone(note(n + 12), { at: i * 0.2, len: 0.3, type: 'triangle' });
     tone(note(n), { at: i * 0.2, len: 0.3, type: 'sawtooth', vol: 0.12 });
   }),
@@ -263,6 +274,13 @@ const SOUNDS = {
     noise({ len: 0.7 * big, vol: 0.55 * Math.min(big, 1.3), freq: 1800, to: 60 });
     noise({ len: 0.08, vol: 0.35, freq: 6000, to: 2000, type: 'highpass' });
     tone(110 * (0.85 + Math.random() * 0.3), { len: 0.5 * big, vol: 0.5, to: 32 });
+  },
+  // Every bounce: a small explosion played slowed down, a soft low whump with a gravelly tail.
+  thud: () => {
+    const r = 0.85 + Math.random() * 0.3;
+    noise({ len: 0.45, vol: 0.22, freq: 700 * r, to: 45, q: 1.1 });
+    noise({ at: 0.01, len: 0.25, vol: 0.06, freq: 2200 * r, to: 300, type: 'bandpass', q: 0.7 });
+    tone(64 * r, { len: 0.4, vol: 0.32, to: 26 });
   },
   zap: () => { // a crackle and a falling electric whine
     noise({ len: 0.18, vol: 0.35, freq: 6000, to: 1800, q: 0.6, type: 'highpass' });
