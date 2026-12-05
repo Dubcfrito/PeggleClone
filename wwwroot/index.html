@@ -380,7 +380,10 @@ function handleEvents() {
   for (const e of g.events.splice(0)) {
     if (e.type === 'hit') hitsNow.push(e); else SOUNDS[e.type]?.(e);
     buzz(e.type);
-    if (e.type === 'touch') { if (zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); } else SOUNDS.thud(); }
+    if (e.type === 'touch') { // the close-up bangs on every contact; in fever every hit rumbles and jolts the board
+      if (zoomed()) { explode(e.x, e.y, 1); SOUNDS.boom(); }
+      else if (g.fever) { SOUNDS.thud(); if (!calm.matches) shake = Math.max(shake, 9); }
+    }
     if (e.type === 'hit' && e.last) { // the last orange peg: the biggest bang, and the camera lingers on it
       explode(e.x, e.y, 2.4);
       SOUNDS.boom({ big: true });
@@ -1162,8 +1165,6 @@ function animate(dt) {
   banners.forEach((b, i) => { b.slot = Math.min(b.slot, i); });
   animateGauges(dt);
   shake *= Math.exp(-dt * 12);
-  // Flower Fever rumbles the whole board while the ball is still falling, pulsing on the beat.
-  if (g.fever && g.state === 'flying' && !calm.matches) shake = Math.max(shake, 4 + 2.5 * Math.abs(Math.sin(clock * 6.5)));
   for (const r of rings) r.age += dt;
   rings = rings.filter(r => r.age < 0.35);
   for (const b of bolts) b.age += dt;
@@ -1204,7 +1205,7 @@ function frame(now) {
     return requestAnimationFrame(frame);
   }
   // Slow motion: hard for the close-up on the last orange peg, gentler for the rest of the fever shot.
-  const slow = zoomed() ? 0.2 : g.fever && g.state === 'flying' ? 0.6 : 1;
+  const slow = zoomed() ? 0.2 : g.fever && g.state === 'flying' ? 0.35 : 1; // fever stays in slow motion after the zoom-out
   timeScale += (slow - timeScale) * Math.min(1, dt * (slow < timeScale ? 14 : 3));
   pending += dt * timeScale;
   const pegsBefore = g.pegs;

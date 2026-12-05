@@ -275,12 +275,13 @@ const SOUNDS = {
     noise({ len: 0.08, vol: 0.35, freq: 6000, to: 2000, type: 'highpass' });
     tone(110 * (0.85 + Math.random() * 0.3), { len: 0.5 * big, vol: 0.5, to: 32 });
   },
-  // Every bounce: a small explosion played slowed down, a soft low whump with a gravelly tail.
+  // Every hit in fever: a deep, slowed-down explosion, a sub-bass rumble that rolls on.
   thud: () => {
-    const r = 0.85 + Math.random() * 0.3;
-    noise({ len: 0.45, vol: 0.22, freq: 700 * r, to: 45, q: 1.1 });
-    noise({ at: 0.01, len: 0.25, vol: 0.06, freq: 2200 * r, to: 300, type: 'bandpass', q: 0.7 });
-    tone(64 * r, { len: 0.4, vol: 0.32, to: 26 });
+    const r = 0.9 + Math.random() * 0.2;
+    noise({ len: 1.1, vol: 0.4, freq: 260 * r, to: 28, q: 1.4 });
+    noise({ at: 0.02, len: 0.7, vol: 0.12, freq: 600 * r, to: 60, q: 0.8 });
+    tone(46 * r, { len: 1.0, vol: 0.45, to: 20 });
+    tone(34 * r, { at: 0.04, len: 0.9, vol: 0.3, to: 18, type: 'triangle' });
   },
   zap: () => { // a crackle and a falling electric whine
     noise({ len: 0.18, vol: 0.35, freq: 6000, to: 1800, q: 0.6, type: 'highpass' });

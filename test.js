@@ -364,6 +364,23 @@ for (const dx of [0, 4, -7, 10]) {
   assert(!G.lastOrangeAhead(g), 'ball far from the last orange');
 }
 
+// The close-up also starts when 3 oranges are left and the ball is about to run through all of them
+// (a fireball dropping through a column of three), not only once the count is down to 1.
+{
+  const pegs = [{ x: 400, y: 300, type: 'orange' }, { x: 400, y: 330, type: 'orange' }, { x: 400, y: 360, type: 'orange' }, { x: 100, y: 450, type: 'blue' }];
+  const g = G.createGame('run', { name: '', power: 'multi', balls: 10, pegs });
+  g.pegs.forEach((p, i) => p.type = i < 3 ? 'orange' : 'blue');
+  g.state = 'flying';
+  g.balls = [{ x: 400, y: 150, vx: 0, vy: 0, age: 0, lowestY: 150, stall: 0, fire: true }];
+  let left = null;
+  for (let i = 0; i < 480 && !g.fever; i++) {
+    if (left === null && G.lastOrangeAhead(g)) left = g.totalOrange - g.orangeHit;
+    G.step(g);
+  }
+  assert(g.fever, 'the fireball clears all three');
+  assert.strictEqual(left, 3, 'close-up starts with all 3 oranges still standing');
+}
+
 // Sick Shot: bounce up off the bucket, then land in it. Never without the catch, and a plain catch isn't one.
 {
   let sick = 0, plain = 0;

@@ -391,23 +391,28 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
   return { pts, bounces };
 }
 
-// The last orange peg, if a ball in flight will touch it within `seconds` (for the slow-motion
-// close-up). Runs the real physics ahead on copies; changes nothing.
+// The last orange peg, if a ball in flight is about to clear the board: it will touch every orange
+// peg still standing within `seconds` (so a ball can take the last two or three in one run and
+// still get the close-up as it nears the final one). Runs the real physics ahead on copies; changes nothing.
 function lastOrangeAhead(g, seconds = 0.45) {
-  if (g.state !== 'flying' || g.fever || g.totalOrange - g.orangeHit !== 1) return null;
-  const peg = g.pegs.find(p => p.type === 'orange' && !p.hit);
-  if (!peg) return null;
+  if (g.state !== 'flying' || g.fever) return null;
+  const left = g.pegs.filter(p => p.type === 'orange' && !p.hit);
+  if (!left.length || left.length > 4) return null;
   for (const b of g.balls) {
-    if (Math.hypot(b.x - peg.x, b.y - peg.y) > 260) continue;
-    const ball = { ...b }, sim = { time: g.time, wide: g.wide, half: g.half, fever: false, feverT: 0 };
-    let found = false;
-    for (let i = 0; i < seconds * 240 && !found && ball.y < H + BALL_R; i++) {
+    if (!left.some(p => Math.hypot(b.x - p.x, b.y - p.y) < 260)) continue;
+    const ball = { ...b }, sim = { time: g.time, wide: g.wide, half: g.half, fever: false, feverT: 0 }, lit = new Set();
+    let last = null;
+    for (let i = 0; i < seconds * 240 && !last && ball.y < H + BALL_R; i++) {
       tick(sim);
-      if (ball.magnet) magnetPull(ball, g.pegs, p => p.hit, STEP);
-      moveBall(ball, g.pegs, STEP, p => { if (p === peg) found = true; });
+      if (ball.magnet) magnetPull(ball, g.pegs, p => p.hit || lit.has(p), STEP);
+      moveBall(ball, g.pegs, STEP, p => {
+        if (p.type !== 'orange' || p.hit || lit.has(p)) return;
+        lit.add(p);
+        if (lit.size === left.length) last = p;
+      });
       collideFloor(sim, ball);
     }
-    if (found) return { ball: b, peg };
+    if (last) return { ball: b, peg: last };
   }
   return null;
 }
@@ -456,7 +461,13 @@ function step(g) {
       ball.lowestY = ball.y;
     }
     // Sick Shot: a real bounce up off the bucket's side or rim (not a graze on the way in), then the catch.
-    if (collideFloor(g, ball) && !g.fever && ball.vy < -SICK_BOUNCE) ball.sick = true;
+    const floor = collideFloor(g, ball);
+    if (floor && !g.fever && ball.vy < -SICK_BOUNCE) ball.sick = true;
+    if (floor && g.fever) { // the fever pillars are hits too
+      if (ball.touchPeg !== 'post' || g.time - ball.touchT > 0.1) g.events.push({ type: 'touch', x: ball.x, y: ball.y, peg: 'post', ball });
+      ball.touchPeg = 'post';
+      ball.touchT = g.time;
+    }
     const bx = bucketX(g), half = bucketWidth(g) / 2;
     if (g.fever && ball.y > H + BALL_R) { // into a scoring hole
       const hole = clampTo(Math.floor(ball.x / HOLE_W), 0, 4), clear = g.pegs.every(p => p.hit);
