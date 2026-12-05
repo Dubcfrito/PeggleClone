@@ -366,7 +366,7 @@ function handleEvents() {
     if (e.type === 'hit' && e.last) { // the last orange peg: the biggest bang, and the camera lingers on it
       explode(e.x, e.y, 2.4);
       SOUNDS.boom({ big: true });
-      focusUntil = clock + 1.1;
+      focusUntil = clock + 0.55; // a beat on the explosion, then out to show the holes rising
       focusAt = { x: e.x, y: e.y };
     }
     if (e.type === 'style' && e.key === 'sick') { // the big one: red-hot banner, fireworks over the bucket, a jolt
@@ -849,9 +849,11 @@ function drawField() {
     v.addColorStop(1, `rgba(10,0,20,${0.7 * close})`);
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, W, 46 * close);
-    ctx.fillRect(0, H - 46 * close, W, 46 * close);
+    if (!g.fever) { // bars only before the hit: in fever they would hide the holes
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, 46 * close);
+      ctx.fillRect(0, H - 46 * close, W, 46 * close);
+    }
     if (clock < closeUntil) {
       ctx.globalAlpha = close * (0.75 + 0.25 * Math.sin(clock * 14));
       text('LAST ORANGE PEG', W / 2, H - 23 * close, 22, goldText(H - 23, 22));
@@ -888,29 +890,47 @@ function drawField() {
 }
 
 // Fever floor: five holes worth 10k / 50k / 100k / 50k / 10k (100k each once every peg is lit),
-// rising with the round posts between them. back = the panels (behind the ball), else the posts.
+// rising with the gold pillars between them. front = false draws the holes (behind the ball),
+// true the pillars (in front of it, as the ball drops past them).
+const HOLE_HUES = { 10000: [190, 200], 50000: [300, 320], 100000: [42, 30] };
 function drawHoles(front) {
-  const rise = postY(g) - POST_Y, clear = g.pegs.every(p => p.hit), top = 556 + rise;
+  const capY = postY(g), clear = g.pegs.every(p => p.hit), top = capY + 4;
   if (!front) {
     for (let i = 0; i < 5; i++) {
-      const x0 = i * HOLE_W, value = clear ? CLEAR_HOLE : HOLE_POINTS[i], hue = value >= 100000 ? 45 : value >= 50000 ? 300 : 175;
-      const flash = holeFlash[i] === undefined ? 0 : Math.max(0, 1 - (clock - holeFlash[i]) / 0.8), pulse = 0.5 + 0.5 * Math.sin(clock * 5 + i);
-      box(x0 + 4, top, HOLE_W - 8, H - top + 12, 12, gradient(ctx, 0, top, 0, H, `hsl(${hue} 90% ${62 + 20 * flash}%)`, `hsl(${hue} 80% 38%)`, `hsl(${hue} 70% 16%)`), '#2a1204', 3);
+      const x0 = i * HOLE_W + (i ? POST_R - 2 : 0), x1 = (i + 1) * HOLE_W - (i < 4 ? POST_R - 2 : 0), w = x1 - x0, cx = (x0 + x1) / 2;
+      const value = clear ? CLEAR_HOLE : HOLE_POINTS[i], [h1, h2] = HOLE_HUES[value], big = value >= 100000;
+      const flash = holeFlash[i] === undefined ? 0 : Math.max(0, 1 - (clock - holeFlash[i]) / 0.8), pulse = 0.5 + 0.5 * Math.sin(clock * 4 + i * 0.9);
+      const r = 16; // rounded top corners
+      const shape = () => { ctx.moveTo(x0, H + 2); ctx.lineTo(x0, top + r); ctx.arcTo(x0, top, x0 + r, top, r); ctx.lineTo(x1 - r, top); ctx.arcTo(x1, top, x1, top + r, r); ctx.lineTo(x1, H + 2); ctx.closePath(); };
+      // the basket: a rich glossy face with a dark mouth opening along its top
+      path(ctx, gradient(ctx, 0, top, 0, H, `hsl(${h1} 85% ${58 + 25 * flash}%)`, `hsl(${h2} 80% 40%)`, `hsl(${h2} 75% 22%)`), shape);
+      ctx.strokeStyle = '#2a1204'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.save();
+      ctx.beginPath(); shape(); ctx.clip();
+      oval(ctx, cx, top + 1, w / 2 - 8, 7, gradient(ctx, 0, top - 6, 0, top + 8, '#000000', '#1a0a20'));
       ctx.globalCompositeOperation = 'lighter';
-      box(x0 + 10, top + 3, HOLE_W - 20, 9, 4.5, `rgba(255,255,255,${0.25 + 0.15 * pulse + 0.5 * flash})`);
-      if (value >= 100000) disc(ctx, x0 + HOLE_W / 2, top + 22, 70, `hsla(45 100% 60% / ${0.12 + 0.1 * pulse})`);
-      ctx.globalCompositeOperation = 'source-over';
-      const size = value >= 100000 ? 22 : 19;
-      text(value.toLocaleString(), x0 + HOLE_W / 2, top + 28, size, value >= 100000 ? goldText(top + 28, size) : '#fff8e0');
+      oval(ctx, cx, top + 14, w / 2 - 14, 4, `rgba(255,255,255,${0.22 + 0.12 * pulse + 0.5 * flash})`); // gloss band
+      if (big) disc(ctx, cx, top + 26, 60, `hsla(48 100% 60% / ${0.14 + 0.12 * pulse})`);
+      ctx.restore();
+      // the prize, on a dark plaque
+      const ly = top + 30, size = big ? 21 : 17, label = value.toLocaleString();
+      box(cx - w / 2 + 14, ly - 13, w - 28, 26, 13, '#1a0a20b0', big ? '#ffd765' : `hsl(${h1} 90% 75%)`, 1.5);
+      text(label, cx, ly + 1, size, big ? goldText(ly, size) : '#ffffff');
+      if (big) for (let k = 0; k < 3; k++) { // twinkles over the jackpot
+        const a = clock * 1.3 + k * 2.1, sx = cx + Math.cos(a) * (w / 2 - 22), sy = top + 26 + Math.sin(a * 1.7) * 9, tw = 0.5 + 0.5 * Math.sin(clock * 6 + k);
+        ctx.globalCompositeOperation = 'lighter';
+        disc(ctx, sx, sy, 5 * tw, '#fff6c040'); disc(ctx, sx, sy, 1.6, `rgba(255,255,230,${tw})`);
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
     return;
   }
-  for (const x of postXs) { // gold posts, like big round pegs
-    const y = postY(g);
-    disc(ctx, x, y + 3, POST_R + 2, '#0006');
-    disc(ctx, x, y, POST_R + 2, '#2a1204');
-    disc(ctx, x, y, POST_R, radial(ctx, x - 4, y - 4, POST_R * 1.6, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e'));
-    disc(ctx, x - 4, y - 4, 3, '#ffffffc0');
+  for (const x of postXs) { // gold pillars with round caps: what the ball bounces off
+    const pillar = () => { ctx.moveTo(x - POST_R, H + 4); ctx.lineTo(x - POST_R, capY); ctx.arc(x, capY, POST_R, Math.PI, 0); ctx.lineTo(x + POST_R, H + 4); ctx.closePath(); };
+    ctx.save(); ctx.translate(2, 3); path(ctx, '#0006', pillar); ctx.restore();
+    path(ctx, gradient(ctx, x - POST_R, 0, x + POST_R, 0, '#7a4a0e', '#ffd765', '#fffbe6', '#e0a732', '#7a4a0e'), pillar);
+    ctx.strokeStyle = '#2a1204'; ctx.lineWidth = 2.5; ctx.stroke();
+    disc(ctx, x - 3.5, capY - 4, 3.2, '#ffffffd0');
   }
 }
 
@@ -1070,7 +1090,7 @@ function animate(dt) {
   // Frame the ball and the peg it is heading for together; once it hits, the ball alone.
   const focus = !on ? null : ball && clock < closeUntil && closePeg ? { x: (ball.x + closePeg.x) / 2, y: (ball.y + closePeg.y) / 2 } : (ball ?? focusAt);
   const tz = focus ? 2.1 : 1, tx = focus ? focus.x : W / 2, ty = focus ? focus.y : H / 2;
-  cam.z += (tz - cam.z) * Math.min(1, dt * (tz > cam.z ? 7 : 3));
+  cam.z += (tz - cam.z) * Math.min(1, dt * (tz > cam.z ? 7 : g.fever ? 6 : 3));
   cam.x += (tx - cam.x) * Math.min(1, dt * 10);
   cam.y += (ty - cam.y) * Math.min(1, dt * 10);
   for (const b of booms) b.age += dt;

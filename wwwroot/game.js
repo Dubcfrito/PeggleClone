@@ -22,7 +22,7 @@ const STEP = 1 / 240;
 // Fever: after the last orange peg the bucket goes and the floor splits into five scoring holes,
 // with round posts rising between them.
 const HOLE_W = W / 5, HOLE_POINTS = [10000, 50000, 100000, 50000, 10000], CLEAR_HOLE = 100000;
-const POST_R = 12, POST_Y = 576, POST_RISE = 0.6, POST_DROP = 48;
+const POST_R = 11, POST_Y = 542, POST_RISE = 0.6, POST_DROP = 84; // pillar half-width (its rounded cap's radius) and cap centre
 const postXs = [1, 2, 3, 4].map(i => i * HOLE_W);
 const postY = g => POST_Y + POST_DROP * Math.max(0, 1 - g.feverT / POST_RISE);
 // Peg points (times the multiplier before fever; flat during fever) and the shot totals that earn a free ball.
@@ -288,7 +288,8 @@ function tick(s) {
 function collideFloor(g, ball) {
   if (!g.fever) return collideBucket(g, ball);
   let touched = false;
-  for (const x of postXs) touched = collide(ball, x, postY(g), POST_R) || touched;
+  // The separators are pillars with rounded caps: a capsule from the cap down past the floor.
+  for (const x of postXs) touched = collideSeg(ball, x, postY(g), x, H + 40, POST_R) || touched;
   if (touched) capSpeed(ball);
   return touched;
 }

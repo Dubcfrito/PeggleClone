@@ -320,6 +320,28 @@ for (const [extra, want] of [[true, null], [false, G.CLEAR_HOLE]]) {
   assert(G.postY({ feverT: 0 }) > G.postY({ feverT: 1 }), 'posts rise');
 }
 
+// The fever separators are solid pillars with round caps: a ball dropped onto one bounces off it
+// (never through it) and still ends up in a hole beside it.
+for (const dx of [0, 4, -7, 10]) {
+  const g = G.createGame('pillar', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 200, type: 'orange' }, { x: 100, y: 150, type: 'blue' }] });
+  g.pegs.forEach((p, i) => p.type = i ? 'blue' : 'orange');
+  G.shoot(g, 1.45);
+  G.hitPeg(g, g.pegs[0]); // fever
+  g.feverT = 1; // pillars fully up
+  const x = G.postXs[1] + dx;
+  g.balls = [{ x, y: 450, vx: 0, vy: 0, age: 0, lowestY: 450, stall: 0, fire: false }];
+  let bounced = false, steps = 0;
+  while (g.balls.length && steps++ < 240 * 10) {
+    G.step(g);
+    const b = g.balls[0];
+    if (!b) break;
+    if (b.vy < -20) bounced = true;
+    assert(Math.abs(b.x - G.postXs[1]) >= G.POST_R + G.BALL_R - 0.5 || b.y < G.postY(g) - 1, `ball inside the pillar at ${b.x.toFixed(1)},${b.y.toFixed(1)}`);
+  }
+  assert(bounced, `ball dropped at +${dx} did not bounce off the pillar cap`);
+  assert(g.events.some(e => e.type === 'hole'), `ball dropped at +${dx} never reached a hole`);
+}
+
 // Ranks reward balls to spare; the share text carries them.
 {
   const g = G.createGame('r', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
