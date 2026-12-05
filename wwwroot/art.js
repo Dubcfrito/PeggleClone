@@ -209,15 +209,17 @@ function drawPeg(c, p) {
 }
 
 // Polished chrome (or molten, when on fire).
+// The fireball's molten core is drawn bigger than the ball (it burns a wider circle still).
 function drawBall(c, x, y, fire) {
-  disc(c, x + 1, y + 2.5, BALL_R, '#0004');
-  disc(c, x, y, BALL_R + 0.8, fire ? '#5a1204' : '#1c2238');
-  disc(c, x, y, BALL_R, fire
-    ? radial(c, x, y, BALL_R, '#ffffff', '#ffe066', '#ff7a1a', '#a3200a')
-    : radial(c, x, y, BALL_R, '#ffffff', '#e4eaf5', '#9aa4bf', '#3a4260'));
-  if (!fire) oval(c, x, y + BALL_R * 0.42, BALL_R * 0.82, BALL_R * 0.36, '#2a334f55'); // horizon reflection
-  oval(c, x - 2.4, y - 3.2, 3.2, 2, '#ffffffee', -0.6);
-  disc(c, x + 3, y + 2.6, 0.9, '#ffffffaa');
+  const R = fire ? BALL_R * 1.5 : BALL_R, k = R / BALL_R;
+  disc(c, x + 1, y + 2.5, R, '#0004');
+  disc(c, x, y, R + 0.8, fire ? '#5a1204' : '#1c2238');
+  disc(c, x, y, R, fire
+    ? radial(c, x, y, R, '#ffffff', '#ffe066', '#ff7a1a', '#a3200a')
+    : radial(c, x, y, R, '#ffffff', '#e4eaf5', '#9aa4bf', '#3a4260'));
+  if (!fire) oval(c, x, y + R * 0.42, R * 0.82, R * 0.36, '#2a334f55'); // horizon reflection
+  oval(c, x - 2.4 * k, y - 3.2 * k, 3.2 * k, 2 * k, '#ffffffee', -0.6);
+  disc(c, x + 3 * k, y + 2.6 * k, 0.9 * k, '#ffffffaa');
 }
 
 // Original characters, each drawn in a circle of radius ~40 around (0, 0). look = aim angle.
@@ -425,6 +427,95 @@ function paintCharacter(c, kind, look, time) {
     for (let i = 0; i < 4; i++) { // sparkles circling
       const a = time * 1.5 + i * Math.PI / 2, x = Math.cos(a) * 42, y = Math.sin(a) * 18 - 6, k = 2.5 + Math.sin(time * 4 + i);
       path(c, '#fffbd0', () => { c.moveTo(x, y - k * 2); c.lineTo(x + k * 0.5, y); c.lineTo(x, y + k * 2); c.lineTo(x - k * 0.5, y); c.closePath(); c.moveTo(x - k * 2, y); c.lineTo(x, y + k * 0.5); c.lineTo(x + k * 2, y); c.lineTo(x, y - k * 0.5); c.closePath(); });
+    }
+  } else if (kind === 'gold') { // Goldie: a lion cub with a sunburst mane and a crown
+    for (let i = 0; i < 18; i++) { // mane rays
+      const a = i / 18 * 2 * Math.PI + Math.sin(time * 2) * 0.05, r0 = 26, r1 = i % 2 ? 40 : 46;
+      path(c, lin(-46, 40, '#ffe680', '#f0a020', '#c06a08'), () => {
+        c.moveTo(Math.cos(a - 0.2) * r0, -4 + Math.sin(a - 0.2) * r0); c.lineTo(Math.cos(a) * r1, -4 + Math.sin(a) * r1); c.lineTo(Math.cos(a + 0.2) * r0, -4 + Math.sin(a + 0.2) * r0);
+      });
+    }
+    path(c, lin(26, 54, '#ffd060', '#d08a18'), () => c.ellipse(0, 42, 22, 13, 0, 0, 7)); // body
+    c.rotate(head);
+    for (const s of [-1, 1]) disc(c, s * 22, -24, 7, rad(s * 22, -24, 7, '#ffe08a', '#d89a28'));
+    for (const s of [-1, 1]) disc(c, s * 22, -24, 3.5, '#f7a0a0');
+    path(c, rad(0, -4, 30, '#fff0b0', '#ffd060', '#d89a28'), () => c.ellipse(0, -2, 27, 25, 0, 0, 7)); // face
+    path(c, lin(4, 22, '#fffbe8', '#f2dca0'), () => { c.ellipse(-7, 10, 10, 8, 0, 0, 7); c.ellipse(7, 10, 10, 8, 0, 0, 7); });
+    eye(-11, -6, 7.5, '#b06a08', '#ffd86a');
+    eye(11, -6, 7.5, '#b06a08', '#ffd86a');
+    path(c, rad(0, 5, 5, '#8a4a3a', '#3a1a14'), () => { c.moveTo(-5, 3); c.lineTo(5, 3); c.lineTo(0, 9); c.closePath(); });
+    smile(12, 6);
+    blush(18, 6, 4.5);
+    path(c, lin(-46, -28, '#fff6b0', '#ffc81a', '#c88a06'), () => { // little crown
+      c.moveTo(-13, -26); c.lineTo(-15, -42); c.lineTo(-7, -34); c.lineTo(0, -46); c.lineTo(7, -34); c.lineTo(15, -42); c.lineTo(13, -26); c.closePath();
+    });
+    for (const [x, y, col] of [[0, -38, '#ff4a6a'], [-9, -31, '#4ad0ff'], [9, -31, '#6aff8a']]) disc(c, x, y, 2.2, col);
+    for (let i = 0; i < 3; i++) { // glints
+      const a = time * 2 + i * 2.1, x = Math.cos(a) * 38, y = Math.sin(a) * 30 - 6, k = 2 + Math.sin(time * 5 + i);
+      path(c, '#fff8d0', () => { c.moveTo(x, y - k * 2); c.lineTo(x + k * 0.5, y); c.lineTo(x, y + k * 2); c.lineTo(x - k * 0.5, y); c.closePath(); c.moveTo(x - k * 2, y); c.lineTo(x, y + k * 0.5); c.lineTo(x + k * 2, y); c.lineTo(x, y - k * 0.5); c.closePath(); });
+    }
+  } else if (kind === 'zap') { // Volt: a grumpy-cute storm cloud with a lightning tail
+    const fl = Math.sin(time * 13) > 0.6;
+    path(c, lin(18, 54, '#fff8a0', '#ffd21a', '#e08a00'), () => { // bolt hanging below
+      c.moveTo(-4, 24); c.lineTo(8, 24); c.lineTo(2, 36); c.lineTo(10, 36); c.lineTo(-6, 56); c.lineTo(-1, 40); c.lineTo(-8, 40); c.closePath();
+    });
+    c.rotate(head);
+    path(c, rad(-6, -14, 44, '#ffffff', '#cfdcf6', '#7a8cb8'), () => { // cloud puffs
+      c.arc(-22, 4, 16, 0, 7); c.moveTo(0, -12); c.arc(-6, -12, 20, 0, 7); c.moveTo(34, -6); c.arc(16, -6, 18, 0, 7); c.moveTo(42, 10); c.arc(28, 10, 14, 0, 7); c.moveTo(20, 14); c.arc(4, 12, 18, 0, 7);
+    });
+    line('#ffffff88', 2, () => c.arc(-8, -14, 14, 3.4, 4.6));
+    eye(-10, 0, 8, '#2a5ac8', '#8ad0ff', 0.28, '#dbe5f8');
+    eye(12, 0, 8, '#2a5ac8', '#8ad0ff', 0.28, '#dbe5f8');
+    line(ink, 1.8, () => { c.moveTo(-3, 14); c.quadraticCurveTo(1, 11, 5, 14); });
+    blush(22, 9, 4.5);
+    for (const [x, y, a] of [[-34, -16, -0.6], [34, -26, 0.5]]) { // little sparks
+      c.save(); c.translate(x, y); c.rotate(a);
+      path(c, fl ? '#ffffff' : '#ffe14d', () => { c.moveTo(-2, -8); c.lineTo(3, -1); c.lineTo(-1, 0); c.lineTo(2, 8); c.lineTo(-4, 1); c.lineTo(0, 0); c.closePath(); });
+      c.restore();
+    }
+  } else if (kind === 'spring') { // Boing: a bunny bouncing on a spring
+    const sq = Math.abs(Math.sin(time * 4)), up = -sq * 4;
+    for (let i = 0; i < 4; i++) line('#9aa4bf', 3, () => c.ellipse(0, 46 - i * (2.5 + sq * 1.5), 12, 3, 0, 0, Math.PI)); // the coil
+    path(c, lin(44, 52, '#c8d0e4', '#7a84a0'), () => c.ellipse(0, 50, 15, 3.5, 0, 0, 7));
+    c.translate(0, up);
+    path(c, rad(0, 22, 26, '#ffffff', '#e8f4ec', '#a8c8b4'), () => c.ellipse(0, 26, 22, 16, 0, 0, 7)); // body
+    c.rotate(head);
+    for (const s of [-1, 1]) { // tall ears, one flopping
+      const flop = s > 0 ? 0.25 + Math.sin(time * 4) * 0.15 : -0.15;
+      c.save(); c.translate(s * 10, -20); c.rotate(flop);
+      path(c, lin(-32, 0, '#ffffff', '#dcefe2'), () => c.ellipse(0, -13, 7, 14, 0, 0, 7));
+      path(c, lin(-28, 0, '#ffc0d4', '#ff8fb0'), () => c.ellipse(0, -12, 3.5, 10, 0, 0, 7));
+      c.restore();
+    }
+    path(c, rad(0, -4, 28, '#ffffff', '#eef8f0', '#b4d4c0'), () => c.ellipse(0, -2, 25, 22, 0, 0, 7)); // head
+    eye(-10, -4, 7.5, '#1a9a5a', '#8affc0');
+    eye(10, -4, 7.5, '#1a9a5a', '#8affc0');
+    path(c, '#ff8fb0', () => c.ellipse(0, 6, 3, 2.2, 0, 0, 7));
+    smile(10, 5, true);
+    path(c, '#ffffff', () => c.roundRect(-3, 12, 6, 4, 1)); // buck teeth
+    blush(17, 6, 4.5);
+    for (const s of [-1, 1]) line('#b4d4c0', 0.8, () => { c.moveTo(s * 6, 6); c.lineTo(s * 20, 4); });
+  } else if (kind === 'magnet') { // Mags: a penguin in a horseshoe-magnet helmet
+    for (const s of [-1, 1]) path(c, lin(0, 44, '#3a4a6a', '#1a2238'), () => c.ellipse(s * 27, 24, 8, 18, s * -0.3, 0, 7)); // flippers
+    path(c, rad(0, 14, 36, '#4a5a80', '#2a3454', '#141a2e'), () => c.ellipse(0, 16, 28, 34, 0, 0, 7)); // body
+    path(c, lin(-4, 48, '#ffffff', '#dfe6f2'), () => c.ellipse(0, 22, 19, 25, 0, 0, 7)); // belly
+    for (const s of [-1, 1]) path(c, '#ff9a2a', () => c.ellipse(s * 9, 50, 7, 3.5, 0, 0, 7)); // feet
+    c.rotate(head);
+    eye(-9, -2, 7, '#3a5ac8', '#a0c8ff');
+    eye(9, -2, 7, '#3a5ac8', '#a0c8ff');
+    path(c, lin(4, 14, '#ffc04a', '#ff8a1a'), () => { c.moveTo(-6, 7); c.lineTo(6, 7); c.lineTo(0, 15); c.closePath(); }); // beak
+    blush(16, 8, 4);
+    c.lineCap = 'butt'; // horseshoe magnet worn like a helmet: red arch over the head, silver poles at the cheeks
+    line('#5a0c10', 12, () => c.arc(0, -12, 24, Math.PI, 2 * Math.PI));
+    line('#e8303a', 9, () => c.arc(0, -12, 24, Math.PI, 2 * Math.PI));
+    line('#ff8a90', 2, () => c.arc(0, -12, 21, Math.PI * 1.15, Math.PI * 1.5));
+    c.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      path(c, lin(-14, 6, '#ffffff', '#b8c0d0', '#6a7488'), () => c.roundRect(s * 24 - 5.5, -13, 11, 16, 2));
+      for (let i = 0; i < 2; i++) { // field lines pulsing out of each pole
+        const k = (time * 1.2 + i / 2) % 1;
+        line(`rgba(255,140,110,${1 - k})`, 1.4, () => c.arc(s * 24, 6, 6 + k * 9, s > 0 ? -0.3 : Math.PI - 1.2, s > 0 ? 1.2 : Math.PI + 0.3));
+      }
     }
   } else { // Puddle: otter in a yellow raincoat holding a shell
     path(c, lin(24, 54, '#ffe14d', '#e0a010'), () => c.ellipse(0, 40, 30, 16, 0, 0, 7)); // raincoat

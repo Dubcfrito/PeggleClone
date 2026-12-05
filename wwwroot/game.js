@@ -41,6 +41,10 @@ const STYLES = {
 };
 const SICK_BOUNCE = 60; // px/s upward after the bucket contact: a bounce, not a roll
 const LONG_SHOT = 350, RUSH = 5, SLIDE = 0.8, EXTREME_SLIDE = 2, SKILL_HITS = 5;
+// Powers: the fireball burns everything within FIRE_R of its centre (a ball of fire 2.5x the size);
+// Springy Pegs bounce back almost all of a hit; the Orange Magnet pulls toward the nearest orange
+// peg within MAGNET_RANGE; Golden Hour multiplies peg points; Chain Lightning lights ZAP oranges.
+const FIRE_R = 20, SPRING_BOUNCE = 0.93, MAGNET_RANGE = 240, MAGNET_PULL = 1300, GOLD = 3, ZAP = 3;
 const SPIN_STOP = 2.2, SPIN_TIME = 3.1, SPIN_SLICES = 8; // the air-ball wheel
 
 // One character per level; hitting a green peg uses its power.
@@ -51,6 +55,10 @@ const CHARACTERS = {
   blast: { name: 'Buzzby', power: 'Pollen Burst', blurb: 'Lights every peg nearby.' },
   ghost: { name: 'Wisp', power: 'Spirit Return', blurb: 'The ball drops in again from the top.' },
   wide: { name: 'Puddle', power: 'Big Basket', blurb: 'Wider basket for 3 more shots.' },
+  gold: { name: 'Goldie', power: 'Golden Hour', blurb: 'Triple peg points this shot and next.' },
+  zap: { name: 'Volt', power: 'Chain Lightning', blurb: 'Zaps the 3 nearest orange pegs.' },
+  spring: { name: 'Boing', power: 'Springy Pegs', blurb: 'Super bouncy pegs this shot and next.' },
+  magnet: { name: 'Mags', power: 'Orange Magnet', blurb: 'Ball is pulled to orange, this shot and next.' },
 };
 
 // Seeded RNG (mulberry32) + string hash, for the purple peg and unstick kicks. Levels are built by the server.
@@ -72,6 +80,7 @@ function createGame(seed, level, power) {
   const g = {
     rng, pegs, name: level.name, balls: [], ballsLeft: level.balls, score: 0, time: 0, state: 'aim', message: '',
     power: power || level.power, guide: 0, wide: 0, fire: false, ghosts: 0, fever: false,
+    gold: 0, goldNow: false, spring: 0, magnet: 0,
     totalOrange: pegs.filter(p => p.type === 'orange').length,
     orangeHit: 0, shotPoints: 0, shotHits: 0, shots: [], styles: {},
     seg: newSeg(), before: null, hole: 0, feverT: 0, freeGiven: 0, bonus: 0, shotOranges: 0, shotStyles: new Set(), lastLit: null,
@@ -105,17 +114,24 @@ function multiplier(g) {
   return frac >= 0.88 ? 10 : frac >= 0.76 ? 5 : frac >= 0.6 ? 3 : frac >= 0.4 ? 2 : 1;
 }
 
-const newBall = (x, y, vx, vy) => ({ x, y, vx, vy, age: 0, lowestY: y, stall: 0, fire: false, wall: false, slide: 0, slideGap: 0 });
+const newBall = (x, y, vx, vy) => ({ x, y, vx, vy, age: 0, lowestY: y, stall: 0, fire: false, spring: false, magnet: false, wall: false, slide: 0, slideGap: 0 });
+// Arms a fresh shot's ball with the powers waiting for it (shared by shoot() and the guide).
+function arm(g, ball) {
+  ball.fire = g.fire;
+  ball.spring = g.spring > 0;
+  ball.magnet = g.magnet > 0;
+  return ball;
+}
 
 // angle: radians from straight down, positive = right.
 const launchVelocity = angle => [Math.sin(angle) * LAUNCH_SPEED, Math.cos(angle) * LAUNCH_SPEED];
 
 function shoot(g, angle) {
   if (g.state !== 'aim') return false;
-  const ball = newBall(...launchPoint(angle), ...launchVelocity(angle));
-  ball.fire = g.fire;
+  const ball = arm(g, newBall(...launchPoint(angle), ...launchVelocity(angle)));
   g.fire = false;
-  if (g.guide) g.guide--;
+  g.goldNow = g.gold > 0;
+  for (const k of ['guide', 'gold', 'spring', 'magnet']) if (g[k]) g[k]--;
   g.balls = [ball];
   g.ballsLeft--;
   g.shotPoints = g.shotHits = 0;
@@ -134,13 +150,42 @@ function usePower(g, peg, ball) {
   if (g.power === 'multi') { // the second ball hops out, never faster than a bounce
     const twin = newBall(ball.x, ball.y, -ball.vx || 150, -Math.abs(ball.vy));
     capSpeed(twin, 450);
+    twin.spring = ball.spring; twin.magnet = ball.magnet;
     g.balls.push(twin);
   }
   else if (g.power === 'guide') g.guide = 3;
   else if (g.power === 'fire') g.fire = true;
   else if (g.power === 'ghost') g.ghosts++;
   else if (g.power === 'wide') g.wide = 4; // counts this shot
+  else if (g.power === 'gold') { g.goldNow = true; g.gold = 1; } // this shot, and 1 more
+  else if (g.power === 'spring') { for (const b of g.balls) b.spring = true; g.spring = 1; }
+  else if (g.power === 'magnet') { for (const b of g.balls) b.magnet = true; g.magnet = 1; }
+  else if (g.power === 'zap') for (const p of zapTargets(g.pegs, peg, p => p.hit)) {
+    g.events.push({ type: 'zap', x: peg.x, y: peg.y, tx: p.x, ty: p.y });
+    hitPeg(g, p, null);
+  }
   else for (const p of g.pegs) if (Math.hypot(p.x - peg.x, p.y - peg.y) < 100) hitPeg(g, p, ball);
+}
+
+// Chain Lightning's targets: the nearest unlit orange pegs to the green one.
+function zapTargets(pegs, from, lit) {
+  return pegs.filter(p => p.type === 'orange' && !lit(p))
+    .map(p => [p, Math.hypot(p.x - from.x, p.y - from.y)]).sort((a, b) => a[1] - b[1]).slice(0, ZAP).map(a => a[0]);
+}
+
+// Orange Magnet: a pull toward the nearest unlit orange peg in range, stronger as it gets closer.
+function magnetPull(ball, pegs, lit, dt) {
+  let best = null, bd = MAGNET_RANGE;
+  for (const p of pegs) {
+    if (p.type !== 'orange' || lit(p)) continue;
+    const d = Math.hypot(p.x - ball.x, p.y - ball.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (!best || bd < 1) return null;
+  const a = MAGNET_PULL * (1 - 0.5 * bd / MAGNET_RANGE) * dt;
+  ball.vx += (best.x - ball.x) / bd * a;
+  ball.vy += (best.y - ball.y) / bd * a;
+  return best;
 }
 
 function style(g, key, x, y) {
@@ -155,7 +200,7 @@ function hitPeg(g, peg, ball) {
   if (peg.hit) return;
   peg.hit = true;
   // Scored at the multiplier it was hit under: the orange that reaches a new tier still pays the old one.
-  const points = (g.fever ? FEVER_POINTS : PEG_POINTS)[peg.type] * (g.fever ? 1 : multiplier(g));
+  const points = (g.fever ? FEVER_POINTS : PEG_POINTS)[peg.type] * (g.fever ? 1 : multiplier(g)) * (g.goldNow ? GOLD : 1);
   if (peg.type === 'orange') { g.orangeHit++; g.shotOranges++; }
   g.shotHits++;
   g.shotPoints += points;
@@ -195,13 +240,14 @@ function moveBall(ball, pegs, dt, onPeg) {
   if (ball.x > W - BALL_R) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx) * BOUNCE; ball.wall = true; }
   if (ball.y < BALL_R && ball.vy < 0) { ball.y = BALL_R; ball.vy = -ball.vy * BOUNCE; }
   // Pegs near the ball only; a few passes so pushing out of one peg never leaves it inside the next.
-  const near = pegs.filter(p => Math.abs(p.x - ball.x) < 40 && Math.abs(p.y - ball.y) < 40);
+  const near = pegs.filter(p => Math.abs(p.x - ball.x) < 52 && Math.abs(p.y - ball.y) < 52);
   let touched = false;
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     for (const p of near) {
       const [cx, cy, r, inside] = contact(p, ball);
-      if (collide(ball, cx, cy, r, !ball.fire, inside, !!p.c)) {
+      // The fireball burns a wider circle than the ball (FIRE_R) and passes through.
+      if (collide(ball, cx, cy, r + (ball.fire ? FIRE_R - BALL_R : 0), !ball.fire, inside, !!p.c)) {
         touched = moved = true;
         if (onPeg) onPeg(p);
       }
@@ -256,7 +302,7 @@ function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    const k = Math.min(1, -vn / SOFT_SPEED), full = rail ? RAIL_BOUNCE : BOUNCE, e = SOFT_BOUNCE + (full - SOFT_BOUNCE) * k;
+    const k = Math.min(1, -vn / SOFT_SPEED), full = ball.spring ? SPRING_BOUNCE : rail ? RAIL_BOUNCE : BOUNCE, e = SOFT_BOUNCE + (full - SOFT_BOUNCE) * k;
     if (!rail) { // grip: shave a little off the sliding (tangential) part, more the harder the hit
       const vt = ball.vx * -ny + ball.vy * nx;
       ball.vx -= FRICTION * k * vt * -ny;
@@ -315,8 +361,7 @@ function collideBucket(g, ball) {
 // Pegs are not lit, but what lighting them would change for this ball is followed: a Big Basket or
 // the last orange peg (the bucket gives way to the fever posts) mid-flight.
 function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
-  const ball = newBall(...launchPoint(angle), ...launchVelocity(angle));
-  ball.fire = g.fire;
+  const ball = arm(g, newBall(...launchPoint(angle), ...launchVelocity(angle)));
   const sim = { time: g.time, wide: g.wide, half: g.half, fever: g.fever, feverT: g.feverT }, pts = [], bounces = [], lit = new Set();
   let oranges = g.totalOrange - g.orangeHit;
   const light = p => {
@@ -325,10 +370,14 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
     if (p.type === 'orange' && --oranges === 0) { sim.fever = true; sim.feverT = 0; }
     if (p.type === 'green' && g.power === 'wide') sim.wide = 4;
     if (p.type === 'green' && g.power === 'blast') for (const q of g.pegs) if (Math.hypot(q.x - p.x, q.y - p.y) < 100) light(q);
-  };
+    if (p.type === 'green' && g.power === 'zap') for (const q of zapTargets(g.pegs, p, isLit)) light(q);
+    if (p.type === 'green' && g.power === 'spring') ball.spring = true;
+    if (p.type === 'green' && g.power === 'magnet') ball.magnet = true;
+  }, isLit = p => p.hit || lit.has(p);
   let cooling = 0, tail = Infinity;
   for (let i = 0; i < maxSteps && i < tail && ball.y < H + BALL_R; i++) {
     tick(sim);
+    if (ball.magnet) magnetPull(ball, g.pegs, isLit, STEP);
     const hit = moveBall(ball, g.pegs, STEP, light) && !ball.fire;
     const bucket = collideFloor(sim, ball);
     pts.push([ball.x, ball.y]);
@@ -354,6 +403,7 @@ function lastOrangeAhead(g, seconds = 0.45) {
     let found = false;
     for (let i = 0; i < seconds * 240 && !found && ball.y < H + BALL_R; i++) {
       tick(sim);
+      if (ball.magnet) magnetPull(ball, g.pegs, p => p.hit, STEP);
       moveBall(ball, g.pegs, STEP, p => { if (p === peg) found = true; });
       collideFloor(sim, ball);
     }
@@ -377,6 +427,7 @@ function step(g) {
   for (const ball of g.balls.slice()) {
     const prevY = ball.y;
     let brick = false;
+    if (ball.magnet) ball.pull = magnetPull(ball, g.pegs, p => p.hit, STEP);
     moveBall(ball, g.pegs, STEP, p => {
       hitPeg(g, p, ball);
       ball.wall = false;
@@ -442,6 +493,7 @@ function endShot(g) {
   g.events.push({ type: 'shotend', points, before: g.before && segScore(g.before), after: g.before && segScore(g.seg), hole: g.hole });
   g.pegs = g.pegs.filter(p => !p.hit);
   g.ghosts = 0;
+  g.goldNow = false;
   if (g.wide) g.wide--;
   if (!g.shotHits && !g.shotCaught) { // air ball: spin the wheel, 50/50 for the ball back
     const win = g.rng() < 0.5, slice = 2 * Math.PI / SPIN_SLICES;
@@ -524,6 +576,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
-    PEG_POINTS, FEVER_POINTS,
+    PEG_POINTS, FEVER_POINTS, FIRE_R, GOLD, ZAP, MAGNET_RANGE, zapTargets,
   };
 }

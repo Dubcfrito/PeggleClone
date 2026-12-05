@@ -140,7 +140,7 @@ const scenery = hiCanvas(W, H);
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
 // Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
-let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap();
+let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap(), bolts = [];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // Side gauges ease toward the game's numbers instead of jumping: fever fill, ball column, count pops.
 let feverShown = 0, feverLit = [], ballStack = [], ballsLeaving = [], lastMult = 1, multPop = 0, lastCount = null, countPop = 0;
@@ -238,7 +238,7 @@ async function start() {
   angle = 0;
   popups = [];
   sparks = [];
-  litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap();
+  litAt = new Map(); pops = []; rings = []; trails = new Map(); shake = 0; typeSeen = new WeakMap(); bolts = [];
   feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
   barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
   shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
@@ -357,6 +357,23 @@ function explode(x, y, s = 1) {
 }
 const banner2 = (text, sub, color) => banners.push({ text, sub, color, age: 0, slot: banners.length });
 
+// The fireball: a big flickering blaze FIRE_R across (its real burn radius), flames licking back
+// against the direction of travel, around a molten core.
+function drawFireball(b) {
+  const sp = Math.hypot(b.vx, b.vy) || 1, ux = -b.vx / sp, uy = -b.vy / sp;
+  ctx.globalCompositeOperation = 'lighter';
+  disc(ctx, b.x, b.y, FIRE_R * 1.9, radial(ctx, b.x, b.y, FIRE_R * 1.9, '#ff8a2a55', '#ff4a1022', '#ff200000'));
+  for (let i = 0; i < 9; i++) { // tongues of flame streaming behind
+    const a = i * 2.39996 + clock * 9, wob = Math.sin(clock * 17 + i * 3.1);
+    const d = FIRE_R * (0.35 + 0.12 * i) + wob * 3, side = Math.sin(a) * FIRE_R * 0.55;
+    const x = b.x + ux * d - uy * side, y = b.y + uy * d + ux * side - 4, r = FIRE_R * (0.9 - i * 0.075);
+    disc(ctx, x, y, r, radial(ctx, x, y, r, `hsl(${48 - i * 4} 100% 62% / 0.55)`, `hsl(${22 - i * 2} 100% 50% / 0.3)`, 'hsl(10 100% 40% / 0)'));
+  }
+  disc(ctx, b.x, b.y, FIRE_R, radial(ctx, b.x, b.y, FIRE_R, '#fff6c0ee', '#ffc23acc', '#ff5a1088', '#ff200000'));
+  ctx.globalCompositeOperation = 'source-over';
+  drawBall(ctx, b.x, b.y, true);
+}
+
 function handleEvents() {
   const hitsNow = []; // pegs lit this frame ring together as one chord
   for (const e of g.events.splice(0)) {
@@ -374,6 +391,19 @@ function handleEvents() {
       explode(e.x, e.y - 30, 1.6);
       if (!calm.matches) shake = Math.max(shake, 12);
     } else if (e.type === 'style') banner2(e.name.toUpperCase(), `+${e.points.toLocaleString()}`, '#ffe14d');
+    if (e.type === 'zap') { // Chain Lightning: a jagged bolt from the green peg to each orange it lights
+      const pts = [[e.x, e.y]], n = 7;
+      for (let i = 1; i < n; i++) {
+        const k = i / n, nx = -(e.ty - e.y), ny = e.tx - e.x, len = Math.hypot(nx, ny) || 1, j = (Math.random() - 0.5) * 34;
+        pts.push([e.x + (e.tx - e.x) * k + nx / len * j, e.y + (e.ty - e.y) * k + ny / len * j]);
+      }
+      pts.push([e.tx, e.ty]);
+      bolts.push({ pts, age: 0 });
+      explode(e.tx, e.ty, 0.9);
+    }
+    if (e.type === 'power' && g.power === 'gold') banner2('GOLDEN HOUR!', `×${GOLD} peg points`, '#ffd84a');
+    if (e.type === 'power' && g.power === 'spring') banner2('BOING!', 'super bouncy pegs', '#7dffb0');
+    if (e.type === 'power' && g.power === 'magnet') banner2('MAGNETISED!', 'pulled to orange', '#ff8a6a');
     if (e.type === 'freeball') banner2('FREE BALL!', '25k · 75k · 125k shot', '#8dff6a');
     if (e.type === 'hole') {
       explode(e.x, H - 24, 1.8);
@@ -643,7 +673,8 @@ function drawFrame() {
 
   // status line under the board
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
-    g.wide && 'Big Basket'].filter(Boolean).join(' · ');
+    g.wide && 'Big Basket', (g.gold || g.goldNow) && 'Golden Hour', g.spring && 'Springy Pegs ready',
+    g.magnet && 'Orange Magnet ready'].filter(Boolean).join(' · ');
   const n = x => x.toLocaleString();
   const shot = g.state === 'flying' && g.shotHits ? `${g.fever ? 'Fever  ' : ''}${n(g.seg.points)} × ${g.seg.hits} = ${n(g.seg.points * g.seg.hits + g.seg.style)}` : '';
   text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#ffe9f6');
@@ -800,15 +831,45 @@ function drawField() {
     const t = trails.get(b) || [];
     for (let i = 0; i < t.length; i++) {
       const k = (i + 1) / (t.length + 1);
-      disc(ctx, t[i][0], t[i][1], BALL_R * (0.35 + 0.55 * k), b.fire ? `hsl(30 100% 60% / ${0.35 * k})` : `rgba(220,235,255,${0.3 * k})`);
+      disc(ctx, t[i][0], t[i][1], (b.fire ? FIRE_R : BALL_R) * (0.35 + 0.55 * k), b.fire ? `hsl(${20 + 20 * k} 100% 55% / ${0.3 * k})` : `rgba(220,235,255,${0.3 * k})`);
     }
   }
   for (const b of g.balls) {
-    if (b.fire) for (let i = 1; i <= 6; i++)
-      disc(ctx, b.x - b.vx * i * 0.006, b.y - b.vy * i * 0.006, BALL_R + 5 - i, `hsl(${50 - i * 8} 100% 55% / 0.6)`);
-    if (g.ghosts) disc(ctx, b.x, b.y, BALL_R + 6, '#bafff099');
-    drawBall(ctx, b.x, b.y, b.fire);
+    if (b.magnet && b.pull) { // Orange Magnet: a crackling tether to the peg it is pulled toward
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.setLineDash([5, 6]);
+      ctx.lineDashOffset = -clock * 60;
+      ctx.strokeStyle = '#ff9a6acc';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.pull.x, b.pull.y); ctx.stroke();
+      ctx.setLineDash([]);
+      disc(ctx, b.pull.x, b.pull.y, PEG_R + 6 + Math.sin(clock * 14) * 2, '#ff7a4a44');
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (b.fire) drawFireball(b);
+    else {
+      if (g.ghosts) disc(ctx, b.x, b.y, BALL_R + 6, '#bafff099');
+      if (b.spring) { // Springy Pegs: a green squash-ring around the ball
+        ctx.strokeStyle = `rgba(120,255,170,${0.6 + 0.3 * Math.sin(clock * 20)})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(b.x, b.y, BALL_R + 5, BALL_R + 3 + Math.sin(clock * 20) * 2, 0, 0, 7); ctx.stroke();
+      }
+      if (b.magnet) disc(ctx, b.x, b.y, BALL_R + 5, '#ff7a4a40');
+      if (g.goldNow) disc(ctx, b.x, b.y, BALL_R + 7 + Math.sin(clock * 9) * 1.5, '#ffd84a55');
+      drawBall(ctx, b.x, b.y, false);
+    }
   }
+  ctx.globalCompositeOperation = 'lighter';
+  for (const bolt of bolts) { // Chain Lightning
+    const k = 1 - bolt.age / 0.45, flick = Math.random() < 0.5 ? 1 : 0.7;
+    for (const [color, width] of [[`rgba(120,170,255,${0.45 * k})`, 12], [`rgba(190,220,255,${0.8 * k * flick})`, 5], [`rgba(255,255,255,${k})`, 2]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      bolt.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
 
 
   if (sink < 1) {
@@ -1102,6 +1163,8 @@ function animate(dt) {
   shake *= Math.exp(-dt * 12);
   for (const r of rings) r.age += dt;
   rings = rings.filter(r => r.age < 0.35);
+  for (const b of bolts) b.age += dt;
+  bolts = bolts.filter(b => b.age < 0.45);
   for (const p of pops) {
     const was = p.age;
     p.age += dt;

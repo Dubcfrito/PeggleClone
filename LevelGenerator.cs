@@ -58,7 +58,10 @@ public static class LevelGenerator
             prev = p;
         }
     }
-    static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide"];
+    // The last four powers arrived with the shapes after daily-2026-12-05; older dailies keep the first six (OldPowers),
+    // so the pick (the last rng call) stays the same for them.
+    static readonly string[] Powers = ["guide", "multi", "fire", "blast", "ghost", "wide", "gold", "zap", "spring", "magnet"];
+    const int OldPowers = 6;
     const double Spacing = 37; // centre-to-centre along a shape
 
     // Evenly spaced points along a polyline: (x, y, direction).
@@ -341,7 +344,8 @@ public static class LevelGenerator
         // Rails arrived on 2026-12-03; dailies up to then keep the layouts players already scored on.
         bool railsOk = !(seed.StartsWith("daily-") && string.CompareOrdinal(seed, "daily-2026-12-03") <= 0);
         int feature = railsOk && rng.Next() < 0.5 ? 1 + rng.Int(3) : 0;
-        int kinds = seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastOldDaily) <= 0 ? OldKinds : Names.Length;
+        bool oldDaily = seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastOldDaily) <= 0;
+        int kinds = oldDaily ? OldKinds : Names.Length;
         var tallKinds = Enumerable.Range(0, kinds).Where(Tall).ToArray();
         double inset = RailInset[feature];
         List<Peg> pegs = [];
@@ -445,7 +449,7 @@ public static class LevelGenerator
         for (int i = 0; i < order.Length; i++)
             pegs[order[i]] = pegs[order[i]] with { Type = i < oranges ? "orange" : i < oranges + 2 ? "green" : "blue" };
         var name = string.Join(" · ", (feature > 0 ? [RailNames[feature]] : Array.Empty<string>()).Concat(used.Distinct().Select(k => Names[k])));
-        return new Level(seed, name, Powers[rng.Int(Powers.Length)], 10, pegs);
+        return new Level(seed, name, Powers[rng.Int(oldDaily ? OldPowers : Powers.Length)], 10, pegs);
     }
 
     public static void SelfTest()
@@ -471,6 +475,8 @@ public static class LevelGenerator
                 throw new Exception($"seed{i}: not deterministic");
         }
         if (used.Count != Powers.Length) throw new Exception("some character never chosen");
+        for (int d = 1; d <= 5; d++)
+            if (Array.IndexOf(Powers, Generate($"daily-2026-12-0{d}").Power) >= OldPowers) throw new Exception("an old daily got a new power");
         var names = Enumerable.Range(0, 300).SelectMany(i => Generate("shape" + i).Name.Split(" · ")).ToHashSet();
         foreach (var n in Names.Skip(OldKinds)) if (!names.Contains(n)) throw new Exception($"shape {n} never placed");
         if (railed < 90 || railed > 210) throw new Exception($"{railed} of 300 levels have rails");

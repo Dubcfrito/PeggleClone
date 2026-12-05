@@ -264,6 +264,11 @@ const SOUNDS = {
     noise({ len: 0.08, vol: 0.35, freq: 6000, to: 2000, type: 'highpass' });
     tone(110 * (0.85 + Math.random() * 0.3), { len: 0.5 * big, vol: 0.5, to: 32 });
   },
+  zap: () => { // a crackle and a falling electric whine
+    noise({ len: 0.18, vol: 0.35, freq: 6000, to: 1800, q: 0.6, type: 'highpass' });
+    tone(1800, { len: 0.22, type: 'sawtooth', vol: 0.09, to: 300 });
+    tone(2400, { at: 0.03, len: 0.12, type: 'square', vol: 0.05, to: 900 });
+  },
   freeball: () => [7, 12, 19, 24].forEach((n, i) => tone(note(n), { at: i * 0.07, len: 0.3, type: 'triangle' })),
   style: e => e?.key === 'sick' ? riff() : SOUNDS.chime(),
   chime: () => [12, 16, 19, 24, 28].forEach((n, i) => tone(note(n + 12), { at: i * 0.045, len: 0.25, type: 'sine', vol: 0.3 })),

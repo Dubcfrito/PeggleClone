@@ -263,8 +263,8 @@ for (const wide of [0, 3]) {
   }
 }
 
-// The guide stays exact when the shot triggers Big Basket or Pollen Burst on the way.
-for (const power of ['wide', 'blast'])
+// The guide stays exact when the shot triggers a power on the way (and with Springy/Magnet/Fire armed).
+for (const power of ['wide', 'blast', 'zap', 'spring', 'magnet', 'gold'])
   for (let a = -1.3; a <= 1.3; a += 0.05) {
     const g = G.createGame('g' + power, level(power), power);
     g.time = a * 7;
@@ -379,6 +379,65 @@ for (const dx of [0, 4, -7, 10]) {
     plain += caught && !isSick;
   }
   assert(sick > 5 && plain > 20, `sick ${sick}, plain catches ${plain}`);
+}
+
+// Armed powers: the guide follows a fireball, springy ball and magnet ball exactly.
+for (const k of ['fire', 'spring', 'magnet'])
+  for (let a = -1.3; a <= 1.3; a += 0.1) {
+    const g = G.createGame('arm' + k, level('guide'), 'guide');
+    g[k] = k === 'fire' ? true : 1;
+    g.time = a * 5;
+    const { pts } = G.predictPath(g, a, 3);
+    G.shoot(g, a);
+    const me = g.balls[0];
+    for (let i = 0; i < pts.length && g.balls.includes(me); i++) {
+      G.step(g);
+      assert(Math.hypot(me.x - pts[i][0], me.y - pts[i][1]) < 1e-9, `armed ${k} guide off at step ${i}, angle ${a.toFixed(2)}`);
+    }
+  }
+
+// The fireball burns a wide circle: a peg FIRE_R + PEG_R - 1 from its path lights; a plain ball misses it.
+for (const fire of [true, false]) {
+  const g = G.createGame('fr', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300 + G.FIRE_R + G.PEG_R - 1, y: 300, type: 'orange' }, { x: 700, y: 100, type: 'orange' }] });
+  g.pegs.forEach((p, i) => p.type = 'orange');
+  g.state = 'flying';
+  g.balls = [{ x: 300, y: 250, vx: 0, vy: 200, age: 0, lowestY: 250, stall: 0, fire }];
+  for (let i = 0; i < 120; i++) G.step(g);
+  assert.strictEqual(g.pegs[0].hit, fire, `fire=${fire}`);
+}
+
+// Golden Hour triples peg points this shot and the next, then wears off.
+{
+  const pegs = [];
+  for (let i = 0; i < 12; i++) pegs.push({ x: 60 + i * 60, y: 300, type: 'blue' });
+  pegs.push({ x: 400, y: 450, type: 'orange' }, { x: 400, y: 520, type: 'green' });
+  const g = G.createGame('gold', { name: '', power: 'gold', balls: 10, pegs });
+  const pay = () => { // light one plain blue peg; its points over the base 10
+    const p = g.pegs.find(p => p.type === 'blue' && !p.hit);
+    G.hitPeg(g, p);
+    return g.events.filter(e => e.type === 'hit').pop().points / 10;
+  };
+  const next = () => { g.balls = []; G.step(g); while (g.state !== 'aim') G.step(g); G.shoot(g, 0); };
+  G.shoot(g, 0);
+  assert.strictEqual(pay(), 1, 'no gold before the green');
+  G.hitPeg(g, g.pegs.find(p => p.type === 'green' && !p.hit));
+  assert.strictEqual(pay(), G.GOLD, 'gold this shot');
+  next();
+  assert.strictEqual(pay(), G.GOLD, 'gold next shot');
+  next();
+  assert.strictEqual(pay(), 1, 'gold wears off');
+}
+
+// Chain Lightning lights the nearest unlit orange pegs, with a bolt event each.
+{
+  const pegs = [{ x: 400, y: 300, type: 'green' }];
+  for (let i = 1; i <= 6; i++) pegs.push({ x: 400 + i * 60, y: 300, type: 'orange' });
+  const g = G.createGame('zap', { name: '', power: 'zap', balls: 10, pegs });
+  g.pegs.forEach((p, i) => p.type = i ? 'orange' : 'green');
+  G.shoot(g, 0);
+  G.hitPeg(g, g.pegs[0], g.balls[0]);
+  assert.deepStrictEqual(g.pegs.filter(p => p.hit).map(p => p.x), [400, 460, 520, 580]);
+  assert.strictEqual(g.events.filter(e => e.type === 'zap').length, G.ZAP);
 }
 
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
