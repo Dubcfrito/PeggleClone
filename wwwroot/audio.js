@@ -84,41 +84,50 @@ function noise({ at = 0, len = 0.5, vol = 0.5, freq = 1200, to = 120, q = 0.8, t
   src.stop(t + len + 0.05);
 }
 
-// Distorted electric guitar: a power chord (root, fifth, octave) through a hard-clipping shaper.
-let fuzz;
-function guitar(freq, { at = 0, len = 0.25, vol = 0.22, bend = 0 } = {}) {
-  if (!audio || muted) return;
-  if (!fuzz) {
-    fuzz = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; fuzz[i] = Math.tanh(x * 9) * 0.8; }
-  }
-  const t = audio.currentTime + at, shaper = audio.createWaveShaper(), lp = audio.createBiquadFilter(), gain = audio.createGain(), pre = audio.createGain();
-  shaper.curve = fuzz;
-  lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 1.5;
-  pre.gain.value = 0.5;
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(vol, t + 0.006);
-  gain.gain.setValueAtTime(vol, t + len * 0.7);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  pre.connect(shaper).connect(lp).connect(gain).connect(master);
-  for (const [mult, detune] of [[1, -6], [1.5, 4], [2, 9]]) {
-    const o = audio.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(freq * mult, t);
-    if (bend) o.frequency.exponentialRampToValueAtTime(freq * mult * 2 ** (bend / 12), t + len * 0.8);
-    o.detune.value = detune;
-    o.connect(pre);
-    o.start(t);
-    o.stop(t + len + 0.05);
+// A plucked string (Karplus-Strong): a burst of noise circling a delay line one period long, softened
+// a little on every pass, which is how a real string's bright attack mellows into a tone.
+// mute < 1 damps it faster, like the side of the picking hand resting on the strings.
+function pluck(out, sr, freq, start, mute = 1) {
+  const period = sr / freq, n = Math.max(2, Math.round(period)), line = new Float32Array(n);
+  let last = 0;
+  for (let i = 0; i < n; i++) { last = 0.6 * last + 0.4 * (Math.random() * 2 - 1); line[i] = last; } // a pick, not a click
+  const loss = 0.4985 * (0.9955 + 0.0045 * mute);
+  for (let t = Math.floor(start * sr), i = 0; t < out.length; t++, i = (i + 1) % n) {
+    const next = (i + 1) % n, y = loss * (line[i] + line[next]);
+    out[t] += line[i];
+    line[i] = y;
   }
 }
-// The Sick Shot riff: chugs, a climb, a bent note that screams out, and a crash.
+// Strums a power chord on a distorted electric: each string a few ms after the last, through a
+// clipping amp and a speaker-cabinet filter.
+// chords: [[[frequencies], start, length, mute], ...]
+function rockGuitar(chords, vol = 0.2) {
+  if (!audio || muted) return;
+  const sr = audio.sampleRate, end = Math.max(...chords.map(([, at, len]) => at + len)), raw = new Float32Array(Math.ceil(sr * (end + 0.1)));
+  for (const [freqs, at, len, mute] of chords) {
+    const part = new Float32Array(raw.length);
+    freqs.forEach((f, j) => pluck(part, sr, f, at + j * 0.009, mute));
+    const a = Math.floor(at * sr), b = Math.min(raw.length, Math.floor((at + len) * sr)), fade = Math.floor(0.03 * sr);
+    for (let t = a; t < b; t++) raw[t] += part[t] * Math.min(1, (b - t) / fade); // stop the strings at the chord's end
+  }
+  const buf = audio.createBuffer(1, raw.length, sr);
+  buf.copyToChannel(raw, 0);
+  const src = audio.createBufferSource(), drive = audio.createGain(), amp = audio.createWaveShaper(), curve = new Float32Array(2048);
+  for (let i = 0; i < 2048; i++) { const x = i / 1024 - 1; curve[i] = Math.tanh(x * 6) * 0.9; }
+  src.buffer = buf; drive.gain.value = 3; amp.curve = curve; amp.oversample = '4x';
+  const lowcut = audio.createBiquadFilter(), body = audio.createBiquadFilter(), cab = audio.createBiquadFilter(), cab2 = audio.createBiquadFilter(), out = audio.createGain();
+  lowcut.type = 'highpass'; lowcut.frequency.value = 90;
+  body.type = 'peaking'; body.frequency.value = 1600; body.Q.value = 0.9; body.gain.value = 5;
+  cab.type = 'lowpass'; cab.frequency.value = 4200; cab.Q.value = 0.8;
+  cab2.type = 'lowpass'; cab2.frequency.value = 6000;
+  out.gain.value = vol;
+  src.connect(drive).connect(amp).connect(lowcut).connect(body).connect(cab).connect(cab2).connect(out).connect(master);
+  src.start(audio.currentTime);
+}
+// The Sick Shot: two rock chords, a short D5 stab and an E5 left to ring.
 function riff() {
-  const E = 82.41, n = s => E * 2 ** (s / 12);
-  [[0, 0, 0.11], [0, 0.13, 0.11], [3, 0.26, 0.11], [5, 0.39, 0.16], [0, 0.6, 0.11], [0, 0.73, 0.11], [7, 0.86, 0.12], [6, 1.0, 0.12], [5, 1.14, 0.12]]
-    .forEach(([s, at, len]) => guitar(n(s), { at, len }));
-  guitar(n(12), { at: 1.3, len: 1.1, vol: 0.26, bend: 2 });
-  noise({ at: 1.3, len: 1.3, vol: 0.28, freq: 9000, to: 4000, type: 'highpass' });
+  const D5 = [73.42, 110, 146.83], E5 = [82.41, 123.47, 164.81];
+  rockGuitar([[D5, 0, 0.22, 0.6], [E5, 0.26, 1.5, 1]]);
 }
 
 const note = semitones => 261.63 * 2 ** (semitones / 12); // from middle C
