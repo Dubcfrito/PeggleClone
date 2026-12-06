@@ -150,8 +150,11 @@ let barTop = 640, shownScore = 0, lastScore = 0, scorePop = 0, flyers = [];
 let shownAngle = 0;
 // Close-up on the last orange peg: camera (zoom, centre), how long it holds, the ball it follows.
 let cam = { z: 1, x: W / 2, y: H / 2 }, closeUntil = -1, focusUntil = -1, focusAt = null, closeBall = null, closePeg = null, timeScale = 1;
-// Explosions, style-shot banners, flashes on the fever holes.
-let booms = [], banners = [], holeFlash = [];
+// Explosions, style-shot banners, flashes on the fever holes, confetti out of a hole.
+let booms = [], banners = [], holeFlash = [], confetti = [];
+// When the fever rainbow started being painted on (0 = not yet); it is drawn left to right.
+let rainbowAt = 0;
+const RAINBOW_DRAW = 1.4;
 // Floating light motes drifting up through the board.
 const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 1.8,
   vy: -(6 + Math.random() * 14), sway: 6 + Math.random() * 12, ph: Math.random() * 7, tw: 1 + Math.random() * 2 }));
@@ -205,8 +208,9 @@ const api = async (path, body) => {
 };
 const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 
-// Drawn scenery shows at once; backgrounds/1.jpg to 6.jpg replace it when present.
-const BACKGROUND_COUNT = 6;
+// Drawn scenery shows at once; backgrounds/1.jpg to 14.jpg replace it when present.
+// (1-6 are the Heartpunch pack, 7-14 public-domain landscape paintings; backgrounds/CREDITS.txt.)
+const BACKGROUND_COUNT = 14;
 let sceneryFor = '';
 function loadScenery() {
   const id = sceneryFor = `art-${mode}${seed}`, c = scaled2d(scenery), rng = makeRng(id);
@@ -246,7 +250,7 @@ async function start() {
   feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
   barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
   shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
-  booms = []; banners = []; holeFlash = [];
+  booms = []; banners = []; holeFlash = []; confetti = []; rainbowAt = 0;
   best = 0;
   api(`scores?board=${board()}&power=${g.power}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
 }
@@ -361,6 +365,20 @@ function explode(x, y, s = 1) {
 }
 const banner2 = (text, sub, color) => banners.push({ text, sub, color, age: 0, slot: banners.length });
 
+// Confetti out of a fever hole: paper shot up out of the mouth, tumbling as it falls back.
+function burstConfetti(x, y, n) {
+  if (calm.matches) return;
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.15, v = 420 + Math.random() * 540;
+    confetti.push({
+      x: x + (Math.random() - 0.5) * 54, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      w: 5 + Math.random() * 6, h: 8 + Math.random() * 7,
+      rot: Math.random() * 7, spin: (Math.random() - 0.5) * 18, sway: Math.random() * 7,
+      color: `hsl(${Math.random() * 360} 95% ${58 + Math.random() * 22}%)`, age: 0, life: 2.4 + Math.random() * 1.4,
+    });
+  }
+}
+
 // The fireball: a big flickering blaze FIRE_R across (its real burn radius), flames licking back
 // against the direction of travel, around a molten core.
 function drawFireball(b) {
@@ -414,6 +432,7 @@ function handleEvents() {
     if (e.type === 'freeball') banner2('FREE BALL!', '25k · 75k · 125k shot', '#8dff6a');
     if (e.type === 'hole') {
       explode(e.x, H - 24, 1.8);
+      burstConfetti((e.hole + 0.5) * HOLE_W, postY(g) + 10, e.clear ? 170 : e.points >= 100000 ? 130 : 90);
       holeFlash[e.hole] = clock;
       banner2(e.clear ? 'CLEAN SWEEP!' : 'FEVER HOLE', `+${e.points.toLocaleString()}`, e.points >= 100000 ? '#ffd84a' : '#ff9fe0');
     }
@@ -905,6 +924,17 @@ function drawField() {
     disc(ctx, s.x, s.y, 2.6 * k, s.color);
   }
   ctx.globalCompositeOperation = 'source-over';
+  for (const c of confetti) { // tumbling paper: it turns edge-on and back as it spins
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.rot * 0.4);
+    ctx.globalAlpha = Math.min(1, (c.life - c.age) / 0.5);
+    ctx.fillStyle = c.color;
+    const w = Math.max(1, c.w * Math.abs(Math.cos(c.rot)));
+    ctx.fillRect(-w / 2, -c.h / 2, w, c.h);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
   for (const p of popups) text(p.text, p.x, p.y - 12 - p.age * 35, 15, p.color);
   ctx.restore(); // end of the camera
 
@@ -927,15 +957,26 @@ function drawField() {
       ctx.globalAlpha = 1;
     }
   }
-  if (g.fever && !(clock < focusUntil)) {
+  if (g.fever && !(clock < focusUntil)) { // the rainbow is painted on, left to right, once the close-up lets go
+    if (!rainbowAt) rainbowAt = clock;
+    const k = Math.min(1, (clock - rainbowAt) / RAINBOW_DRAW), sweep = (1 - (1 - k) ** 3) * Math.PI; // eases to a stop on the right
+    const cx = W / 2, cy = H + 40;
+    ctx.lineCap = 'round';
     for (let i = 0; i < 7; i++) {
       ctx.strokeStyle = `hsl(${i * 45} 100% 65% / 0.3)`;
       ctx.lineWidth = 16;
       ctx.beginPath();
-      ctx.arc(W / 2, H + 40, 420 - i * 16, Math.PI, 0);
+      ctx.arc(cx, cy, 420 - i * 16, Math.PI, Math.PI + sweep);
       ctx.stroke();
     }
-  }
+    ctx.lineCap = 'butt';
+    if (k < 1) { // the brush: a bright head at the end of the stroke
+      const a = Math.PI + sweep, hx = cx + Math.cos(a) * 372, hy = cy + Math.sin(a) * 372;
+      ctx.globalCompositeOperation = 'lighter';
+      disc(ctx, hx, hy, 60, radial(ctx, hx, hy, 60, 'rgba(255,255,255,0.45)', 'rgba(255,240,200,0.15)', 'rgba(255,220,160,0)'));
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  } else rainbowAt = 0;
   if (g.spin) drawSpinner(g.spin);
   if (g.state === 'aim' && !g.shots.length && (coarse.matches || touched))
     text('Drag to aim  ·  Tap to shoot', W / 2, H - 70, 22, '#fff8e0');
@@ -1184,6 +1225,16 @@ function animate(dt) {
   for (const b of g.balls) next.set(b, [...(trails.get(b) || []), [b.x, b.y]].slice(-9));
   trails = next;
   for (const s of sparks) { s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; }
+  for (const c of confetti) { // gravity, air drag, and a sideways flutter as it falls
+    c.age += dt;
+    c.vy += 760 * dt;
+    c.vx -= c.vx * Math.min(1, 1.1 * dt);
+    c.vy -= c.vy * Math.min(1, 0.7 * dt);
+    c.x += (c.vx + Math.sin(clock * 3 + c.sway) * 36) * dt;
+    c.y += c.vy * dt;
+    c.rot += c.spin * dt;
+  }
+  confetti = confetti.filter(c => c.age < c.life && c.y < H + 40);
   for (const p of popups) p.age += dt;
   sparks = sparks.filter(s => s.age < 0.8);
   popups = popups.filter(p => p.age < 0.9);

@@ -6,6 +6,14 @@ const PEG_COLORS = {
   green: ['#c6ffa8', '#35b83a', '#14601b'],
   purple: ['#f0b8ff', '#a23ddb', '#541378'],
 };
+// A brick is a glossy coloured bar set into a pale casing (light, mid, dark down the casing's face).
+// Orange bricks sit in a gold casing, everything else in pale blue, as Peggle's long pegs do.
+const BRICK_CASING = {
+  blue: ['#ffffff', '#cfe4fa', '#7ba3d2'],
+  orange: ['#fff6da', '#ffd166', '#c0881f'],
+  green: ['#ffffff', '#cfe4fa', '#7ba3d2'],
+  purple: ['#ffffff', '#cfe4fa', '#7ba3d2'],
+};
 
 function path(c, fill, draw) {
   c.fillStyle = fill;
@@ -105,12 +113,13 @@ function radial(c, x, y, r, ...stops) {
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 // Pegs are painted once per look at 3x into sprites, then stamped (and rotated for bricks).
-// Round pegs are glassy orbs; bricks are bevelled square-cornered tiles, straight or curved (p.c).
+// Round pegs are glassy orbs; bricks are square-cornered tiles, straight or curved (p.c), holding a
+// rounded coloured bar. rad rounds the corners of the shape drawn: the casing is square, the bar is not.
 const SPRITE_SCALE = 3, SPRITE_PAD = 16, sprites = {};
-function pegOutline(c, curve, round, inset) {
+function pegOutline(c, curve, round, inset, rad = 0) {
   c.beginPath();
   if (round) c.arc(0, 0, PEG_R - inset, 0, 7);
-  else if (!curve) c.rect(-BRICK_HALF + inset, -BRICK_R + inset, 2 * (BRICK_HALF - inset), 2 * (BRICK_R - inset));
+  else if (!curve) c.roundRect(-BRICK_HALF + inset, -BRICK_R + inset, 2 * (BRICK_HALF - inset), 2 * (BRICK_R - inset), rad);
   else { // ring slice round (0, R): the brick's local frame has its arc centre on +y at distance R
     const R = 1 / curve, R0 = Math.abs(R), mid = R > 0 ? -Math.PI / 2 : Math.PI / 2, span = (BRICK_HALF - inset) / R0;
     c.arc(0, R, R0 + BRICK_R - inset, mid - span, mid + span);
@@ -126,8 +135,8 @@ function pegSprite(type, lit, p) {
   const s = sprites[key] = canvasOf(size * SPRITE_SCALE, size * SPRITE_SCALE), c = s.getContext('2d');
   c.scale(SPRITE_SCALE, SPRITE_SCALE);
   c.translate(size / 2, size / 2);
-  const fill = (inset, f) => { pegOutline(c, curve, round, inset); c.fillStyle = f; c.fill(); };
-  const clipTo = inset => { pegOutline(c, curve, round, inset); c.clip(); };
+  const fill = (inset, f, rad = 0) => { pegOutline(c, curve, round, inset, rad); c.fillStyle = f; c.fill(); };
+  const clipTo = (inset, rad = 0) => { pegOutline(c, curve, round, inset, rad); c.clip(); };
   const border = () => { pegOutline(c, curve, round, 2); c.strokeStyle = lit ? '#ffffff' : '#ffffffe6'; c.lineWidth = 2.3; c.stroke(); };
   if (type === 'shadow') {
     c.shadowColor = '#000b';
@@ -162,35 +171,44 @@ function pegSprite(type, lit, p) {
     if (type === 'orange') { c.strokeStyle = lit ? '#fff8' : light + 'aa'; c.lineWidth = 1.1; c.beginPath(); c.arc(0, 0.4, 3.4, 0, 7); c.stroke(); }
     return s;
   }
-  fill(1, lit ? mid : dark); // bevel
-  fill(2.4, gradient(c, 0, -BRICK_R, 0, BRICK_R, ...(lit ? ['#ffffff', light, light, mid] : [light, mid, mid, dark])));
+  // The casing: a pale frame, lighter along its top where the light catches it.
+  const [cl, cm, cd] = BRICK_CASING[type] || BRICK_CASING.blue;
+  // Bands across the tile's 14px thickness, as the reference has them: a dark outline to 0.75,
+  // the pale casing to 3.4 (a fifth of the tile each side), a dark seam, then the bar.
+  const BAR = 3.75, BAR_R = 3.0; // the bar is the only rounded part of the tile
+  fill(0.75, gradient(c, 0, -BRICK_R, 0, BRICK_R, lit ? '#ffffff' : cl, cm, cd));
+  fill(3.4, '#140b26', BAR_R + 0.4); // dark seam between the square casing and the rounded bar
+  fill(BAR, gradient(c, 0, -BRICK_R + BAR, 0, BRICK_R - BAR, ...(lit ? ['#ffffff', light, light, mid] : [light, mid, mid, dark])), BAR_R);
   c.save();
-  clipTo(1);
-  // Bevel light along the top edge, shade along the bottom (whichever arc that is when curved).
-  const edge = (y, colour, w) => {
-    c.strokeStyle = colour;
-    c.lineWidth = w;
-    c.beginPath();
-    if (!curve) { c.moveTo(-BRICK_HALF, y); c.lineTo(BRICK_HALF, y); }
-    else { const R = 1 / curve; c.arc(0, R, Math.abs(R - y), 0, 7); }
-    c.stroke();
-  };
-  edge(BRICK_R - 2.2, '#00000050', 1.4);
-  c.fillStyle = gradient(c, 0, -BRICK_R, 0, 2, '#ffffff55', '#ffffff00'); // soft shimmer on the upper half
-  c.fillRect(-BRICK_HALF - 4, -BRICK_R - 6, 2 * BRICK_HALF + 8, BRICK_R + 8);
-  // A bar of shine along the top: a glossy strip just inside the border, fading at both ends.
-  const bar = c.createLinearGradient(-BRICK_HALF, 0, BRICK_HALF, 0);
-  bar.addColorStop(0, '#ffffff00'); bar.addColorStop(0.12, '#ffffffee'); bar.addColorStop(0.88, '#ffffffcc'); bar.addColorStop(1, '#ffffff00');
-  c.strokeStyle = bar;
+  clipTo(BAR, BAR_R);
+  // Gloss: the top of the bar catches the light broadly, with a bright line riding on it.
+  c.fillStyle = gradient(c, 0, -BRICK_R + BAR, 0, 0.5, '#ffffffa8', '#ffffff10');
+  c.fillRect(-BRICK_HALF, -BRICK_R, 2 * BRICK_HALF, BRICK_R);
+  const shine = c.createLinearGradient(-BRICK_HALF, 0, BRICK_HALF, 0);
+  shine.addColorStop(0, '#ffffff00'); shine.addColorStop(0.14, '#ffffffe6'); shine.addColorStop(0.86, '#ffffffc0'); shine.addColorStop(1, '#ffffff00');
+  c.strokeStyle = shine;
   c.lineWidth = 2.2;
   c.lineCap = 'round';
+  const y0 = -BRICK_R + BAR + 1.3;
   c.beginPath();
-  if (!curve) { c.moveTo(-BRICK_HALF + 4, -BRICK_R + 3.6); c.lineTo(BRICK_HALF - 4, -BRICK_R + 3.6); }
-  else { const R = 1 / curve, mid = R > 0 ? -Math.PI / 2 : Math.PI / 2, sp = (BRICK_HALF - 4) / Math.abs(R); c.arc(0, R, Math.abs(R - (-BRICK_R + 3.6)), mid - sp, mid + sp); }
+  if (!curve) { c.moveTo(-BRICK_HALF + 5, y0); c.lineTo(BRICK_HALF - 5, y0); }
+  else { const R = 1 / curve, m = R > 0 ? -Math.PI / 2 : Math.PI / 2, sp = (BRICK_HALF - 5) / Math.abs(R); c.arc(0, R, Math.abs(R - y0), m - sp, m + sp); }
   c.stroke();
   c.restore();
-  border();
-  if (type === 'orange') disc(c, 0, 0, 2.2, lit ? '#ffffffcc' : light + 'cc');
+  // A hairline of light along the very top of the casing, and the dark outline round the whole tile.
+  c.save();
+  clipTo(0.8);
+  c.strokeStyle = '#ffffffc0';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  if (!curve) { c.moveTo(-BRICK_HALF + 4, -BRICK_R + 1.5); c.lineTo(BRICK_HALF - 4, -BRICK_R + 1.5); }
+  else { const R = 1 / curve, m = R > 0 ? -Math.PI / 2 : Math.PI / 2, sp = (BRICK_HALF - 4) / Math.abs(R); c.arc(0, R, Math.abs(R - (-BRICK_R + 1.5)), m - sp, m + sp); }
+  c.stroke();
+  c.restore();
+  pegOutline(c, curve, round, 0.38, 0); // the dark outline, exactly filling the outer 0.75
+  c.strokeStyle = '#121033';
+  c.lineWidth = 0.95;
+  c.stroke();
   return s;
 }
 

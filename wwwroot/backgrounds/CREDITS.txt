@@ -1,0 +1,40 @@
+Backgrounds (wwwroot/backgrounds/N.jpg)
+
+A level picks one of these at random from its seed. The page scales it to cover the
+800x600 board and dims it, so the pegs stay readable over anything.
+
+1.jpg - 6.jpg
+  Resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch,
+  https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack
+  The pack's page says it may be used any way you like.
+
+7.jpg - 14.jpg
+  Public-domain landscape paintings from Wikimedia Commons. Each was scaled and
+  centre-cropped to 1067x600 (the size the first six are) and re-encoded as JPEG;
+  nothing else was changed. All are in the public domain - the paintings are long out
+  of copyright, and Commons records the photographs of them as public domain too.
+
+  7.jpg   Albert Bierstadt, "Among the Sierra Nevada, California", 1868
+          https://commons.wikimedia.org/wiki/File:Albert_Bierstadt_-_Among_the_Sierra_Nevada,_California_-_Google_Art_Project.jpg
+
+  8.jpg   Thomas Cole, "View from Mount Holyoke, Northampton, Massachusetts, after a
+          Thunderstorm - The Oxbow", 1836
+          https://commons.wikimedia.org/wiki/File:Thomas_Cole,_The_Oxbow.jpg
+
+  9.jpg   Isaac Levitan, "Golden Autumn", 1895
+          https://commons.wikimedia.org/wiki/File:Levitan_Zolotaya_Osen.jpg
+
+  10.jpg  Frederic Edwin Church, "Twilight in the Wilderness", 1860
+          https://commons.wikimedia.org/wiki/File:Frederic_Edwin_Church_-_Twilight_in_the_Wilderness.jpg
+
+  11.jpg  Claude Monet, "Jardin a Sainte-Adresse" (Garden at Sainte-Adresse), 1867
+          https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Jardin_%C3%A0_Sainte-Adresse.jpg
+
+  12.jpg  Albert Bierstadt, "The Rocky Mountains, Lander's Peak", 1863
+          https://commons.wikimedia.org/wiki/File:Albert_Bierstadt_-_The_Rocky_Mountains,_Lander%27s_Peak.jpg
+
+  13.jpg  Ivan Shishkin and Konstantin Savitsky, "Morning in a Pine Forest", 1889
+          https://commons.wikimedia.org/wiki/File:Shishkin,_Ivan_-_Morning_in_a_Pine_Forest.jpg
+
+  14.jpg  Vincent van Gogh, "Wheatfield with Crows", 1890
+          https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Wheatfield_with_crows_-_Google_Art_Project.jpg

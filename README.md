@@ -44,9 +44,11 @@ so the "Share score" button can copy to the clipboard.
   to 2026-12-06 have no moving pegs, so earlier daily boards never change.
 - Players are just names kept in each browser; anyone can use any name.
 - Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots may not play out identically across devices.
-- Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `6.jpg`; missing ones fall back to drawn scenery.
-  They are resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch
-  (https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack), which the page says may be used any way you like.
+- Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `14.jpg` (`BACKGROUND_COUNT` in `index.html`);
+  missing ones fall back to drawn scenery. 1-6 come from "Hand Painted Nature Backgrounds Pack" by Heartpunch;
+  7-14 are public-domain landscape paintings from Wikimedia Commons (Bierstadt, Cole, Levitan, Church, Monet,
+  Shishkin, van Gogh), scaled and centre-cropped to 1067x600. Every source, with its link, is in
+  `wwwroot/backgrounds/CREDITS.txt` - keep it in step when the pool changes.
 
 ## All levels page
 
