@@ -35,8 +35,9 @@ so the "Share score" button can copy to the clipboard.
   Flower Fever plays `wwwroot/sounds/fever-ode.mp3`, Beethoven's Ode to Joy cut from a public-domain
   US Navy Band recording (also in `CREDITS.txt`).
 - Level shapes 21+ (Hourglass, Infinity, Fish, Crown, Smile) only appear in dailies after 2026-12-05, so earlier daily boards never change.
-- Moving pegs: a whole shape at a time circles a small circle (`orbit`), slides back and forth (`sweep`),
-  or - the Conveyor feature - slides right across the board and comes back on the other edge (`drift`).
+- Moving pegs: on about a third of boards (most stand still) a whole shape at a time circles a small
+  circle (`orbit`) or slides back and forth (`sweep`); the Conveyor feature adds a row that slides
+  right across the board and comes back on the other edge (`drift`).
   Each peg carries the motion in `m`; the shape moves as one piece, so the gaps inside it never change, and
   the generator keeps a candidate motion only if the shape clears every other peg by a ball's width through
   its whole cycle. The ball is solved in a moving peg's own frame, as it is for the moving bucket. Dailies up

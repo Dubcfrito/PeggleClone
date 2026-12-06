@@ -621,9 +621,11 @@ public static class LevelGenerator
         return true;
     }
 
-    // Sets the Conveyor row drifting and up to two more shapes circling or sliding back and forth.
-    // Every candidate is drawn whether or not it is kept, so the draw sequence does not depend on
-    // what fits; a motion that does not fit is simply dropped and that shape stands still.
+    // Sets the Conveyor row drifting and, on about a third of boards, one or two more shapes
+    // circling or sliding back and forth. Most boards stand still, so a moving one is a change of
+    // pace rather than the norm. Every candidate is drawn whether or not it is kept, so the draw
+    // sequence does not depend on what fits; a motion that does not fit is dropped and that shape
+    // stands still.
     static void Animate(Rng r, List<Peg> pegs, List<int> shapes, int row)
     {
         void Apply(List<int> group, Motion m) { foreach (var i in group) pegs[i] = pegs[i] with { M = m }; }
@@ -633,13 +635,15 @@ public static class LevelGenerator
             var m = new Motion("drift", Math.Round(r.Between(44, 86) * (r.Next() < 0.5 ? -1 : 1), 2), 0, 0, 0);
             if (Fits(pegs, conveyor, m)) Apply(conveyor, m);
         }
+        // How many shapes move on this board: usually none, sometimes one, now and then two.
+        int want = r.Next() < 0.3 ? (r.Next() < 0.3 ? 2 : 1) : 0;
         // Shapes big enough for the movement to read, tried in a random order.
         var pick = byShape.Where(kv => kv.Key != row && kv.Value.Count >= 4).Select(kv => kv.Value).ToList();
         for (int i = pick.Count - 1; i > 0; i--) { int j = r.Int(i + 1); (pick[i], pick[j]) = (pick[j], pick[i]); }
         int moving = 0;
         foreach (var group in pick)
         {
-            if (moving == 2) break;
+            if (moving == want) break;
             bool orbit = r.Next() < 0.45, across = r.Next() < 0.6;
             double amp = orbit ? r.Between(9, 17) : r.Between(18, 46);
             double w = Math.Round(r.Between(0.7, 1.7) * (r.Next() < 0.5 ? -1 : 1), 3), ph = Math.Round(r.Between(0, 2 * Math.PI), 3);
@@ -882,7 +886,8 @@ public static class LevelGenerator
                 }
             }
         }
-        if (moved < 150) throw new Exception($"only {moved} of 300 levels have moving pegs");
+        // Some boards move, most do not: a moving board should be a change of pace.
+        if (moved < 70 || moved > 180) throw new Exception($"{moved} of 300 levels have moving pegs");
         if (conveyors < 20) throw new Exception($"only {conveyors} of 300 levels have a drifting row");
         foreach (var k in new[] { "orbit", "sweep", "drift" }) if (!kinds.Contains(k)) throw new Exception($"no {k} motion in 300 levels");
         if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
