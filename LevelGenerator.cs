@@ -5,7 +5,16 @@ using System.Text.Json.Serialization;
 // A = brick direction (null: round peg). C = brick curvature, 1/radius, signed (null: straight);
 // the arc's centre lies on the brick's left normal (-sin A, cos A) at distance 1/C.
 public record Peg(double X, double Y, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? A, string Type,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? C = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? C = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Motion? M = null);
+
+// How a moving peg travels. X, Y is where it sits at rest; t is the game clock, th = W*t + Ph.
+// Every peg of a moving shape carries the same Motion, so the shape travels as one piece and the
+// gaps inside it never change. game.js has the same three formulas.
+//   orbit: circles an ellipse Ax by Ay around its rest point
+//   sweep: slides back and forth along the vector (Ax, Ay)
+//   drift: slides at Ax px/s and comes back on the other edge, having left the board completely
+public record Motion(string K, double Ax, double Ay, double W, double Ph);
 public record Level(string Seed, string Name, string Power, int Balls, List<Peg> Pegs);
 
 // Seeded RNG (mulberry32) seeded from a string hash.
@@ -39,6 +48,9 @@ public static class LevelGenerator
     // Shapes 21+ arrived after daily-2026-12-05; dailies up to then draw from the first 21 only, so their boards never change.
     const int OldKinds = 21;
     const string LastOldDaily = "daily-2026-12-05";
+    // Moving pegs (and the Conveyor feature) arrived after daily-2026-12-06; dailies up to then draw
+    // no motion at all, so their boards are exactly the ones players already scored on.
+    const string LastStillDaily = "daily-2026-12-06";
     // Shapes that only read well with room to be big, and shapes that need the board's centre line.
     static bool Tall(int k) => k is 0 or 5 or Heart or 9 or Sunburst or Halo or Flower or Star or Moon or Mushroom or Butterfly or Pine
         or Hourglass or Fish or Crown or Smile;
@@ -276,7 +288,8 @@ public static class LevelGenerator
         return pts;
     }
     // Feature tracks (left half; Place mirrors them): 1 bowl, 2 side rails "( )", 3 chutes.
-    static readonly string[] RailNames = ["", "Bowl", "Rails", "Chutes"];
+    // 4 is not a track at all: it is the Conveyor, a drifting row laid in the lane it frees below the bands.
+    static readonly string[] RailNames = ["", "Bowl", "Rails", "Chutes", "Conveyor"];
     static List<(double x, double y, double a, double c)> Rail(Rng r, int kind)
     {
         switch (kind)
@@ -299,7 +312,7 @@ public static class LevelGenerator
         }
     }
     // How far in from the sides the bands keep, and where they stop, so they leave a feature room.
-    static readonly double[] RailInset = [0, 50, 120, 150], RailBottom = [485, 410, 485, 485];
+    static readonly double[] RailInset = [0, 50, 120, 150, 0], RailBottom = [485, 410, 485, 485, 409];
 
     // Circles covering a peg: (x, y, radius). Four circles of the brick's half-thickness run end to
     // end along a brick (straight or curved); only the square corners poke out, by under 3px.
@@ -552,6 +565,98 @@ public static class LevelGenerator
         return o;
     }
 
+    // ---- Moving pegs ----
+    // Pegs move a whole shape at a time, so only the shape's clearance from everything else has to
+    // be checked. A moving peg keeps a ball's width clear of every other peg right through its
+    // cycle, so it can never crush the ball or close a gap the board needs.
+    public const double MoveGap = 2 * BallR;
+    // A drifting peg is off the board entirely between leaving one edge and arriving at the other.
+    public const double DriftPad = PegR + 16, DriftSpan = W + 2 * DriftPad;
+    const int RowPegs = 11; // pegs in a Conveyor row, evenly spaced round the whole drift span
+    public static double WrapX(double x) => ((x + DriftPad) % DriftSpan + DriftSpan) % DriftSpan - DriftPad;
+
+    // Where a peg is at time t.
+    public static (double x, double y) PegAt(Peg p, double t)
+    {
+        if (p.M is not Motion m) return (p.X, p.Y);
+        double th = m.W * t + m.Ph;
+        return m.K switch
+        {
+            "drift" => (WrapX(p.X + m.Ax * t), p.Y),
+            "orbit" => (p.X + m.Ax * Math.Cos(th), p.Y + m.Ay * Math.Sin(th)),
+            _ => (p.X + m.Ax * Math.Sin(th), p.Y + m.Ay * Math.Sin(th)),
+        };
+    }
+
+    // A peg's circles grown to cover everywhere its own motion takes it, so one moving shape can be
+    // checked against another without pairing up their cycles. A drifting peg reaches every x, so
+    // it answers with a band: only its y means anything.
+    static IEnumerable<(double x, double y, double r, bool band)> Envelope(Peg p)
+    {
+        bool band = p.M is Motion d && d.K == "drift";
+        double grow = p.M is Motion m && !band ? Math.Max(Math.Abs(m.Ax), Math.Abs(m.Ay)) : 0;
+        foreach (var s in Samples(p)) yield return (s.x, s.y, s.r + grow, band);
+    }
+
+    // True when `group` moving as `m` stays on the board and MoveGap clear of every peg outside it.
+    static bool Fits(List<Peg> pegs, List<int> group, Motion m)
+    {
+        bool band = m.K == "drift"; // reaches every x, so one sample of the cycle settles it
+        var others = Enumerable.Range(0, pegs.Count).Where(i => !group.Contains(i)).SelectMany(i => Envelope(pegs[i])).ToList();
+        double period = band ? 1 : 2 * Math.PI / Math.Abs(m.W);
+        int steps = band ? 1 : 48;
+        for (int k = 0; k < steps; k++)
+            foreach (var i in group)
+            {
+                var (x, y) = PegAt(pegs[i] with { M = m }, period * k / steps);
+                foreach (var q in Samples(pegs[i] with { X = x, Y = y }))
+                {
+                    if (!band && (q.x < 30 || q.x > W - 30)) return false; // never squeeze the ball against a wall
+                    if (q.y < 110 || q.y > 510) return false;              // clear of the launcher and the bucket
+                    foreach (var o in others)
+                        if ((band || o.band) ? Math.Abs(q.y - o.y) < q.r + o.r + MoveGap
+                                             : Dist(q.x - o.x, q.y - o.y) < q.r + o.r + MoveGap) return false;
+                }
+            }
+        return true;
+    }
+
+    // Sets the Conveyor row drifting and up to two more shapes circling or sliding back and forth.
+    // Every candidate is drawn whether or not it is kept, so the draw sequence does not depend on
+    // what fits; a motion that does not fit is simply dropped and that shape stands still.
+    static void Animate(Rng r, List<Peg> pegs, List<int> shapes, int row)
+    {
+        void Apply(List<int> group, Motion m) { foreach (var i in group) pegs[i] = pegs[i] with { M = m }; }
+        var byShape = Enumerable.Range(0, pegs.Count).GroupBy(i => shapes[i]).ToDictionary(g => g.Key, g => g.ToList());
+        if (row >= 0 && byShape.TryGetValue(row, out var conveyor))
+        {
+            var m = new Motion("drift", Math.Round(r.Between(44, 86) * (r.Next() < 0.5 ? -1 : 1), 2), 0, 0, 0);
+            if (Fits(pegs, conveyor, m)) Apply(conveyor, m);
+        }
+        // Shapes big enough for the movement to read, tried in a random order.
+        var pick = byShape.Where(kv => kv.Key != row && kv.Value.Count >= 4).Select(kv => kv.Value).ToList();
+        for (int i = pick.Count - 1; i > 0; i--) { int j = r.Int(i + 1); (pick[i], pick[j]) = (pick[j], pick[i]); }
+        int moving = 0;
+        foreach (var group in pick)
+        {
+            if (moving == 2) break;
+            bool orbit = r.Next() < 0.45, across = r.Next() < 0.6;
+            double amp = orbit ? r.Between(9, 17) : r.Between(18, 46);
+            double w = Math.Round(r.Between(0.7, 1.7) * (r.Next() < 0.5 ? -1 : 1), 3), ph = Math.Round(r.Between(0, 2 * Math.PI), 3);
+            // The full amplitude first, then smaller tries: a shape with a close neighbour still wobbles.
+            foreach (var scale in new[] { 1.0, 0.6, 0.35 })
+            {
+                double a = Math.Round(amp * scale, 2);
+                var m = orbit ? new Motion("orbit", a, a, w, ph)
+                    : new Motion("sweep", across ? a : 0, across ? 0 : a, w, ph);
+                if (!Fits(pegs, group, m)) continue;
+                Apply(group, m);
+                moving++;
+                break;
+            }
+        }
+    }
+
     // The board is split into 2-4 horizontal bands with clear lanes between them. Each band holds
     // one centred shape, a mirrored pair, or a small centre piece flanked by a pair. Each shape is
     // all bricks or all round pegs, so the layout reads at a glance.
@@ -561,7 +666,9 @@ public static class LevelGenerator
         var rng = new Rng(seed);
         // Rails arrived on 2026-12-03; dailies up to then keep the layouts players already scored on.
         bool railsOk = !(seed.StartsWith("daily-") && string.CompareOrdinal(seed, "daily-2026-12-03") <= 0);
-        int feature = railsOk && rng.Next() < 0.5 ? 1 + rng.Int(3) : 0;
+        bool still = seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastStillDaily) <= 0;
+        // One draw either way, so a still daily picks the feature it always picked.
+        int feature = railsOk && rng.Next() < 0.5 ? 1 + rng.Int(still ? 3 : 4) : 0;
         bool oldDaily = seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastOldDaily) <= 0;
         int kinds = oldDaily ? OldKinds : Names.Length;
         var tallKinds = Enumerable.Range(0, kinds).Where(Tall).ToArray();
@@ -621,6 +728,23 @@ public static class LevelGenerator
                 Add(W - x, y, Math.PI - a, -c);
             }
         }
+        // The Conveyor feature: one row of pegs right across the board, in the clear lane the bands
+        // leave below them, which Animate then sets sliding. It is laid straight into the list, not
+        // through Add: it runs past both side walls on purpose, and its lane is clear by construction.
+        // Returns its shape id, or -1 when the bands came out too deep to leave it room.
+        int AddRow()
+        {
+            double deepest = pegs.SelectMany(Samples).Select(s => s.y + s.r).DefaultIfEmpty(0).Max();
+            double y = deepest + PegR + MoveGap + 2;
+            if (y > 470) return -1;
+            shape++;
+            for (int i = 0; i < RowPegs; i++)
+            {
+                pegs.Add(new Peg(Math.Round(DriftSpan * i / RowPegs - DriftPad, 2), y, null, "blue"));
+                shapeOf.Add(shape);
+            }
+            return shape;
+        }
         // Tall shapes only go in tall bands, or they come out tiny.
         int Pick(bool centred, int avoid, double ry)
         {
@@ -632,11 +756,11 @@ public static class LevelGenerator
         }
 
         // Several layouts are tried; the fullest one is kept.
-        (List<Peg> pegs, List<int> used) best = ([], []);
+        (List<Peg> pegs, List<int> used, List<int> shapes, int row) best = ([], [], [], -1);
         for (int attempt = 0; attempt < 8 && best.pegs.Count < 70; attempt++)
         {
             pegs = []; shapeOf.Clear(); used = [];
-            if (feature > 0) PlaceRail(Rail(rng, feature));
+            if (feature is > 0 and < 4) PlaceRail(Rail(rng, feature));
             int bands = rng.Next() < 0.15 ? 4 : 2 + rng.Int(2), last = -1;
             double top = 135, bottom = RailBottom[feature], lane = 26, lo = 50 + inset;
             var weights = Enumerable.Range(0, bands).Select(_ => rng.Between(0.7, 1.3)).ToArray();
@@ -668,9 +792,10 @@ public static class LevelGenerator
                     }
                 }
             }
-            if (pegs.Count > best.pegs.Count) best = (pegs, used);
+            int row = feature == 4 ? AddRow() : -1;
+            if (pegs.Count > best.pegs.Count) best = (pegs, used, [.. shapeOf], row);
         }
-        (pegs, used) = best;
+        (pegs, used) = (best.pegs, best.used);
 
         var order = Enumerable.Range(0, pegs.Count).ToArray();
         for (int i = order.Length - 1; i > 0; i--) { int j = rng.Int(i + 1); (order[i], order[j]) = (order[j], order[i]); }
@@ -678,7 +803,9 @@ public static class LevelGenerator
         for (int i = 0; i < order.Length; i++)
             pegs[order[i]] = pegs[order[i]] with { Type = i < oranges ? "orange" : i < oranges + 2 ? "green" : "blue" };
         var name = string.Join(" · ", (feature > 0 ? [RailNames[feature]] : Array.Empty<string>()).Concat(used.Distinct().Select(k => Names[k])));
-        return new Level(seed, name, Powers[rng.Int(oldDaily ? OldPowers : Powers.Length)], 10, pegs);
+        var power = Powers[rng.Int(oldDaily ? OldPowers : Powers.Length)];
+        if (!still) Animate(rng, pegs, best.shapes, best.row);
+        return new Level(seed, name, power, 10, pegs);
     }
 
     public static void SelfTest()
@@ -723,6 +850,41 @@ public static class LevelGenerator
         }
         if (joints < 500) throw new Exception($"only {joints} curved joints in 300 levels");
         if (railed < 90 || railed > 210) throw new Exception($"{railed} of 300 levels have rails");
+
+        // ---- Moving pegs ----
+        // No daily up to LastStillDaily may have any, or a board people have scored on would change.
+        for (int d = 1; d <= 6; d++)
+            if (Generate($"daily-2026-12-0{d}").Pegs.Any(p => p.M != null)) throw new Exception($"daily-2026-12-0{d} moves");
+        var kinds = new HashSet<string>();
+        int moved = 0, conveyors = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            var lv = Generate("move" + i);
+            var movers = lv.Pegs.Where(p => p.M != null).ToList();
+            if (movers.Count == 0) continue;
+            moved++;
+            foreach (var m in movers.Select(p => p.M!)) kinds.Add(m.K);
+            if (movers.Any(p => p.M!.K == "drift")) conveyors++;
+            // Nothing may ever overlap, whatever the clock says: six seconds of it, pegs and all.
+            if (moved > 20) continue;
+            for (int k = 0; k < 60; k++)
+            {
+                double t = k * 0.1;
+                var at = lv.Pegs.Select(p => { var (x, y) = PegAt(p, t); return p with { X = x, Y = y }; }).ToList();
+                for (int a = 0; a < at.Count; a++)
+                {
+                    if (lv.Pegs[a].M == null) continue;
+                    for (int b = 0; b < at.Count; b++)
+                        if (a != b)
+                            foreach (var q in Samples(at[a])) foreach (var o in Samples(at[b]))
+                                if (Dist(q.x - o.x, q.y - o.y) < q.r + o.r)
+                                    throw new Exception($"move{i} [{lv.Name}]: pegs overlap at t={t:0.0}");
+                }
+            }
+        }
+        if (moved < 150) throw new Exception($"only {moved} of 300 levels have moving pegs");
+        if (conveyors < 20) throw new Exception($"only {conveyors} of 300 levels have a drifting row");
+        foreach (var k in new[] { "orbit", "sweep", "drift" }) if (!kinds.Contains(k)) throw new Exception($"no {k} motion in 300 levels");
         if (curved < 300) throw new Exception($"only {curved} curved bricks in 300 levels");
         Console.WriteLine("selftest ok");
     }

@@ -457,6 +457,97 @@ for (const fire of [true, false]) {
   assert.strictEqual(g.events.filter(e => e.type === 'zap').length, G.ZAP);
 }
 
+// ---- Moving pegs ----
+// A board whose shapes move: a circling row, one sliding back and forth, and a drifting row that
+// runs off one edge of the board and comes back on the other.
+const ORBIT = { k: 'orbit', ax: 14, ay: 14, w: 1.3, ph: 0.2 };
+const SWEEP = { k: 'sweep', ax: 40, ay: 0, w: 0.9, ph: 1.1 };
+const DRIFT = { k: 'drift', ax: 70, ay: 0, w: 0, ph: 0 };
+function movingLevel() {
+  const pegs = [];
+  for (let c = 0; c < 6; c++) pegs.push({ x: 160 + c * 90, y: 200, type: c % 2 ? 'orange' : 'blue', m: ORBIT });
+  for (let c = 0; c < 6; c++) pegs.push({ x: 160 + c * 90, y: 320, type: c % 3 ? 'orange' : 'blue', m: SWEEP });
+  for (let i = 0; i < 11; i++)
+    pegs.push({ x: Math.round(G.DRIFT_SPAN * i / 11 - G.DRIFT_PAD), y: 440, type: i % 4 ? 'blue' : 'orange', m: DRIFT });
+  pegs[3].type = 'green';
+  return { name: 'Moving', power: 'multi', balls: 10, pegs };
+}
+
+// Every motion comes back to where it started after one period, and a shape's pegs keep their
+// spacing (they move as one piece), so nothing drifts out of shape over a long game.
+{
+  const g = G.createGame('m', movingLevel());
+  const posOf = (i, t) => { G.posePegs(g.pegs, t); return [g.pegs[i].x, g.pegs[i].y]; };
+  for (const [i, period] of [[0, 2 * Math.PI / ORBIT.w], [6, 2 * Math.PI / SWEEP.w], [12, G.DRIFT_SPAN / DRIFT.ax]]) {
+    const [ax, ay] = posOf(i, 1.7), [bx, by] = posOf(i, 1.7 + period);
+    assert(Math.hypot(ax - bx, ay - by) < 1e-6, `peg ${i} is not periodic`);
+  }
+  for (const t of [0, 0.7, 3.4, 61.25]) {
+    G.posePegs(g.pegs, t);
+    assert(Math.abs(Math.hypot(g.pegs[1].x - g.pegs[0].x, g.pegs[1].y - g.pegs[0].y) - 90) < 1e-9, 'an orbiting shape changed shape');
+    assert(Math.abs(Math.hypot(g.pegs[7].x - g.pegs[6].x, g.pegs[7].y - g.pegs[6].y) - 90) < 1e-9, 'a sweeping shape changed shape');
+  }
+  // An orbiting peg really goes round: it reaches every side of where it rests.
+  const xs = [], ys = [], dx = [];
+  for (let t = 0; t < 2 * Math.PI / ORBIT.w; t += 0.02) { const [x, y] = posOf(0, t); xs.push(x); ys.push(y); }
+  assert(Math.max(...xs) - Math.min(...xs) > 2 * ORBIT.ax - 0.1, 'orbit is flat across');
+  assert(Math.max(...ys) - Math.min(...ys) > 2 * ORBIT.ay - 0.1, 'orbit is flat down');
+  // A drifting peg crosses the whole board, and is off it completely in between.
+  for (let t = 0; t < G.DRIFT_SPAN / DRIFT.ax; t += 0.02) dx.push(posOf(12, t)[0]);
+  assert(Math.max(...dx) > G.W && Math.min(...dx) < -G.PEG_R, `drift spans ${Math.min(...dx).toFixed(0)}..${Math.max(...dx).toFixed(0)}`);
+}
+
+// A peg sweeping into the ball bats it away, as the moving bucket does; a still one does not.
+{
+  const shove = m => {
+    const g = G.createGame('bat2', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300, y: 300, type: 'blue', ...(m ? { m } : {}) }] });
+    g.state = 'flying';
+    g.balls = [{ x: 300 + G.PEG_R + G.BALL_R + 0.5, y: 300, vx: 0, vy: 0, age: 0, lowestY: 300, stall: 0, fire: false }];
+    for (let i = 0; i < 10; i++) G.step(g);
+    return g.balls[0].vx;
+  };
+  assert(shove(null) < 20, `a still peg shoved the ball at ${shove(null).toFixed(0)}`);
+  const m = { k: 'sweep', ax: 60, ay: 0, w: 2, ph: 0 }; // at t = 0 it is at rest point, moving right at 120px/s
+  assert(shove(m) > 90, `a peg sweeping into the ball only managed ${shove(m).toFixed(0)}px/s`);
+}
+
+// Full games on a moving board: the ball never ends up inside a peg, every shot ends, pegs score.
+{
+  let scored = 0;
+  for (let i = 0; i < 12; i++) {
+    const g = G.createGame('mv' + i, movingLevel());
+    while (g.state === 'aim') {
+      G.shoot(g, angles[g.shots.length % angles.length] + i * 0.05);
+      let steps = 0;
+      while (g.state === 'flying' || g.state === 'spin') {
+        G.step(g);
+        assert(++steps < 240 * 120, `shot never ended on a moving board (play ${i})`);
+        for (const b of g.balls) assert(depth(g, b) < 0.5, `ball ${depth(g, b).toFixed(2)}px inside a moving peg (play ${i})`);
+      }
+    }
+    assert(g.state === 'won' || g.state === 'lost');
+    scored += g.score > 0 ? 1 : 0;
+  }
+  assert(scored >= 10, `only ${scored} of 12 moving boards scored anything`);
+}
+
+// The aim guide is still exactly where the ball goes when the pegs are moving, and it puts them
+// back where the game has them when it is done.
+for (const a of [-0.8, -0.2, 0.3, 0.9]) {
+  const g = G.createGame('mguide', movingLevel());
+  g.time = 2.1;
+  G.posePegs(g.pegs, g.time);
+  const before = g.pegs.map(p => [p.x, p.y]);
+  const { pts } = G.predictPath(g, a, 3);
+  assert.deepStrictEqual(g.pegs.map(p => [p.x, p.y]), before, 'the guide left the pegs somewhere else');
+  G.shoot(g, a);
+  for (let i = 0; i < pts.length && g.balls.length === 1; i++) {
+    G.step(g);
+    const b = g.balls[0];
+    if (b) assert(Math.hypot(b.x - pts[i][0], b.y - pts[i][1]) < 1e-9, `guide off by ${Math.hypot(b.x - pts[i][0], b.y - pts[i][1]).toFixed(2)}px on a moving board, angle ${a}`);
+  }
+}
+
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://study.wyattlotz.com/?daily=2026-12-06'));
 console.log('ok');

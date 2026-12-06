@@ -61,6 +61,29 @@ const CHARACTERS = {
   magnet: { name: 'Mags', power: 'Orange Magnet', blurb: 'Ball is pulled to orange, this shot and next.' },
 };
 
+// Moving pegs. p.m is the motion the server gave the peg (LevelGenerator.Motion); p.x0, p.y0 is
+// where it sits at rest. Every peg of a moving shape carries the same motion, so the shape travels
+// as one piece and the gaps inside it never change. A drifting peg leaves the board completely
+// before it comes back on the other edge, so it is never in two places at once.
+const DRIFT_PAD = PEG_R + 16, DRIFT_SPAN = W + 2 * DRIFT_PAD;
+const wrapX = x => ((x + DRIFT_PAD) % DRIFT_SPAN + DRIFT_SPAN) % DRIFT_SPAN - DRIFT_PAD;
+// Where a moving peg is at time t, and how fast it is going there: [x, y, vx, vy].
+function pegPose(p, t) {
+  const m = p.m, th = m.w * t + m.ph;
+  if (m.k === 'drift') return [wrapX(p.x0 + m.ax * t), p.y0, m.ax, 0];
+  if (m.k === 'orbit') return [p.x0 + m.ax * Math.cos(th), p.y0 + m.ay * Math.sin(th), -m.ax * m.w * Math.sin(th), m.ay * m.w * Math.cos(th)];
+  const s = Math.sin(th), c = Math.cos(th) * m.w; // sweep: back and forth along (ax, ay)
+  return [p.x0 + m.ax * s, p.y0 + m.ay * s, m.ax * c, m.ay * c];
+}
+// Puts every moving peg where it is at time t. Everything that runs the physics - the game, the aim
+// guide, the look-ahead - poses the pegs for its own clock first, so they all agree.
+function posePegs(pegs, t) {
+  for (const p of pegs) if (p.m) {
+    const [x, y, vx, vy] = pegPose(p, t);
+    p.x = x; p.y = y; p.mvx = vx; p.mvy = vy;
+  }
+}
+
 // Seeded RNG (mulberry32) + string hash, for the purple peg and unstick kicks. Levels are built by the server.
 function makeRng(seed) {
   let a = 2166136261;
@@ -76,7 +99,8 @@ function makeRng(seed) {
 // level comes from the server (api/level): { name, power, balls, pegs: [{ x, y, a?, type }] }.
 function createGame(seed, level, power) {
   const rng = makeRng(seed);
-  const pegs = level.pegs.map(p => ({ ...p, hit: false }));
+  const pegs = level.pegs.map(p => ({ ...p, hit: false, x0: p.x, y0: p.y }));
+  posePegs(pegs, 0);
   const g = {
     rng, pegs, name: level.name, balls: [], ballsLeft: level.balls, score: 0, time: 0, state: 'aim', message: '',
     power: power || level.power, guide: 0, wide: 0, fire: false, ghosts: 0, fever: false,
@@ -206,7 +230,7 @@ function hitPeg(g, peg, ball) {
   g.shotPoints += points;
   g.seg.hits++;
   g.seg.points += points;
-  g.events.push({ type: 'hit', x: peg.x, y: peg.y, points, peg: peg.type, n: g.shotHits, last: peg.type === 'orange' && g.orangeHit === g.totalOrange });
+  g.events.push({ type: 'hit', x: peg.x, y: peg.y, points, peg: peg.type, p: peg, n: g.shotHits, last: peg.type === 'orange' && g.orangeHit === g.totalOrange });
   if (ball) {
     if (ball.wall) style(g, 'wall', peg.x, peg.y);
     if (peg.type === 'orange' && g.lastLit && Math.hypot(peg.x - g.lastLit[0], peg.y - g.lastLit[1]) >= LONG_SHOT) style(g, 'long', peg.x, peg.y);
@@ -246,8 +270,13 @@ function moveBall(ball, pegs, dt, onPeg) {
     let moved = false;
     for (const p of near) {
       const [cx, cy, r, inside] = contact(p, ball);
+      // A moving peg is solved in its own frame (as the bucket is), so one sweeping into the ball
+      // bats it away and one sliding under it carries it along, instead of sinking into it.
+      if (p.m) { ball.vx -= p.mvx; ball.vy -= p.mvy; }
       // The fireball burns a wider circle than the ball (FIRE_R) and passes through.
-      if (collide(ball, cx, cy, r + (ball.fire ? FIRE_R - BALL_R : 0), !ball.fire, inside, !!p.c)) {
+      const bump = collide(ball, cx, cy, r + (ball.fire ? FIRE_R - BALL_R : 0), !ball.fire, inside, !!p.c);
+      if (p.m) { ball.vx += p.mvx; ball.vy += p.mvy; }
+      if (bump) {
         touched = moved = true;
         if (onPeg) onPeg(p);
       }
@@ -327,6 +356,7 @@ const bucketVx = g => Math.cos(g.time * BUCKET_SPEED) * BUCKET_SPEED * bucketTra
 // One step of the clock, the bucket's width and the fever posts; shared by step() and the guide.
 function tick(s) {
   s.time += STEP;
+  posePegs(s.pegs, s.time);
   s.half += clampTo(bucketTarget(s) - s.half, -BUCKET_GROW * STEP, BUCKET_GROW * STEP);
   if (s.fever) s.feverT += STEP;
 }
@@ -362,7 +392,7 @@ function collideBucket(g, ball) {
 // the last orange peg (the bucket gives way to the fever posts) mid-flight.
 function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
   const ball = arm(g, newBall(...launchPoint(angle), ...launchVelocity(angle)));
-  const sim = { time: g.time, wide: g.wide, half: g.half, fever: g.fever, feverT: g.feverT }, pts = [], bounces = [], lit = new Set();
+  const sim = { time: g.time, pegs: g.pegs, wide: g.wide, half: g.half, fever: g.fever, feverT: g.feverT }, pts = [], bounces = [], lit = new Set();
   let oranges = g.totalOrange - g.orangeHit;
   const light = p => {
     if (p.hit || lit.has(p)) return;
@@ -388,6 +418,7 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
     }
     if (cooling) cooling--;
   }
+  posePegs(g.pegs, g.time); // put the moving pegs back where the game has them
   return { pts, bounces };
 }
 
@@ -398,9 +429,10 @@ function lastOrangeAhead(g, seconds = 0.45) {
   if (g.state !== 'flying' || g.fever) return null;
   const left = g.pegs.filter(p => p.type === 'orange' && !p.hit);
   if (!left.length || left.length > 4) return null;
+  let found = null;
   for (const b of g.balls) {
     if (!left.some(p => Math.hypot(b.x - p.x, b.y - p.y) < 260)) continue;
-    const ball = { ...b }, sim = { time: g.time, wide: g.wide, half: g.half, fever: false, feverT: 0 }, lit = new Set();
+    const ball = { ...b }, sim = { time: g.time, pegs: g.pegs, wide: g.wide, half: g.half, fever: false, feverT: 0 }, lit = new Set();
     let last = null;
     for (let i = 0; i < seconds * 240 && !last && ball.y < H + BALL_R; i++) {
       tick(sim);
@@ -412,9 +444,10 @@ function lastOrangeAhead(g, seconds = 0.45) {
       });
       collideFloor(sim, ball);
     }
-    if (last) return { ball: b, peg: last };
+    if (last) { found = { ball: b, peg: last }; break; }
   }
-  return null;
+  posePegs(g.pegs, g.time); // put the moving pegs back where the game has them
+  return found;
 }
 
 // Ball against a thick line segment (bucket wedges).
@@ -587,6 +620,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
     multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
-    PEG_POINTS, FEVER_POINTS, FIRE_R, GOLD, ZAP, MAGNET_RANGE, zapTargets,
+    PEG_POINTS, FEVER_POINTS, FIRE_R, GOLD, ZAP, MAGNET_RANGE, zapTargets, pegPose, posePegs, wrapX, DRIFT_PAD, DRIFT_SPAN,
   };
 }

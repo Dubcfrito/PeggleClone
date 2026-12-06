@@ -35,6 +35,12 @@ so the "Share score" button can copy to the clipboard.
   Flower Fever plays `wwwroot/sounds/fever-ode.mp3`, Beethoven's Ode to Joy cut from a public-domain
   US Navy Band recording (also in `CREDITS.txt`).
 - Level shapes 21+ (Hourglass, Infinity, Fish, Crown, Smile) only appear in dailies after 2026-12-05, so earlier daily boards never change.
+- Moving pegs: a whole shape at a time circles a small circle (`orbit`), slides back and forth (`sweep`),
+  or - the Conveyor feature - slides right across the board and comes back on the other edge (`drift`).
+  Each peg carries the motion in `m`; the shape moves as one piece, so the gaps inside it never change, and
+  the generator keeps a candidate motion only if the shape clears every other peg by a ball's width through
+  its whole cycle. The ball is solved in a moving peg's own frame, as it is for the moving bucket. Dailies up
+  to 2026-12-06 have no moving pegs, so earlier daily boards never change.
 - Players are just names kept in each browser; anyone can use any name.
 - Browsers can differ in the last decimal of `Math.sin`/`cos`, so identical shots may not play out identically across devices.
 - Backgrounds in `wwwroot/backgrounds/` are `1.jpg` to `6.jpg`; missing ones fall back to drawn scenery.

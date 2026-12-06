@@ -420,8 +420,7 @@ function handleEvents() {
     if (e.type === 'hit') {
       popups.push({ x: e.x, y: e.y, text: e.points, age: 0, color: PEG_COLORS[e.peg][0] });
       rings.push({ x: e.x, y: e.y, age: 0, color: PEG_COLORS[e.peg][0] });
-      const peg = g.pegs.find(p => p.x === e.x && p.y === e.y);
-      if (peg) litAt.set(peg, clock);
+      if (e.p) litAt.set(e.p, clock);
     }
     if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9, spinlose: 7, hole: 10, freeball: 3 }[e.type] || 0);
     if (['hit', 'power', 'bucket', 'fever', 'spinwin'].includes(e.type)) {
@@ -800,6 +799,15 @@ function drawField() {
   }
 
 
+  for (const p of g.pegs) if (p.m) { // moving pegs leave a short wake, so their travel reads at a glance
+    for (const [back, alpha] of [[0.42, 0.09], [0.24, 0.14], [0.1, 0.2]]) {
+      const [x, y] = pegPose(p, g.time - back);
+      if (Math.hypot(x - p.x, y - p.y) > 40) continue; // a drifting peg just wrapped: no wake across the board
+      ctx.globalAlpha = alpha;
+      drawPeg(ctx, { ...p, x, y });
+      ctx.globalAlpha = 1;
+    }
+  }
   ctx.globalCompositeOperation = 'lighter'; // lit pegs glow and breathe
   for (const p of g.pegs) if (p.hit)
     disc(ctx, p.x, p.y, PEG_R + 7 + Math.sin(clock * 6 + p.x) * 1.5, PEG_COLORS[p.type][0] + '40');
