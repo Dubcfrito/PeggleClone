@@ -799,15 +799,6 @@ function drawField() {
   }
 
 
-  for (const p of g.pegs) if (p.m) { // moving pegs leave a short wake, so their travel reads at a glance
-    for (const [back, alpha] of [[0.42, 0.09], [0.24, 0.14], [0.1, 0.2]]) {
-      const [x, y] = pegPose(p, g.time - back);
-      if (Math.hypot(x - p.x, y - p.y) > 40) continue; // a drifting peg just wrapped: no wake across the board
-      ctx.globalAlpha = alpha;
-      drawPeg(ctx, { ...p, x, y });
-      ctx.globalAlpha = 1;
-    }
-  }
   ctx.globalCompositeOperation = 'lighter'; // lit pegs glow and breathe
   for (const p of g.pegs) if (p.hit)
     disc(ctx, p.x, p.y, PEG_R + 7 + Math.sin(clock * 6 + p.x) * 1.5, PEG_COLORS[p.type][0] + '40');
