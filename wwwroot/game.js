@@ -3,12 +3,12 @@ const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 // A brick is a square-cornered tile BRICK_HALF*2 long and BRICK_R*2 thick. With p.c (curvature,
 // 1/radius, signed) it bends along an arc whose centre lies on its left normal.
 const BRICK_R = 7, BRICK_HALF = 16;
-// Bounces keep 82% of impact speed (so about two thirds of the height: height goes with speed
-// squared, and 0.68 kept under half, which felt dead) with a little grip along the surface, and
+// Bounces keep 77% of impact speed (so about 59% of the height: height goes with speed squared;
+// 0.68 kept under half and felt dead, 0.82 kept two thirds and felt too springy) with a little grip along the surface, and
 // nothing leaves a bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
 // Softer touches are damped harder so a resting ball settles; the bounce eases smoothly from
 // SOFT_BOUNCE (a touch) to BOUNCE (an impact of SOFT_SPEED or more), so no impact speed is a cliff.
-const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.82, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
+const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.77, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
 const FRICTION = 0.06, MAX_BOUNCE_SPEED = 740;
 // Curved bricks are rails: they soak up most of a hit and have no grip, so the ball settles onto the curve and glides along it.
 const RAIL_BOUNCE = 0.4;
@@ -432,6 +432,7 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4, tailSteps = maxBo
     const bucket = collideFloor(sim, ball, ball.fire);
     pts.push([ball.x, ball.y]);
     if ((hit || bucket) && !cooling) {
+      if (bounces.length === maxBounces) { pts.pop(); break; } // the next contact after the last one asked for ends the path
       bounces.push(pts.length - 1);
       cooling = 12; // one contact can last a few steps
       if (bounces.length === maxBounces) tail = i + tailSteps;

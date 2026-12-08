@@ -28,7 +28,7 @@
            radial-gradient(circle at 92% 70%, #ffffff22 0 26px, #ffffff00 28px),
            radial-gradient(circle at 6% 82%, #ffffff26 0 48px, #ffffff00 50px),
            radial-gradient(ellipse 140% 40% at 30% 108%, #9cf06a66, #9cf06a00 70%),
-           radial-gradient(ellipse 120% 70% at 50% -20%, #ffffff, #c6f1ff 30%, #4cb6ee 62%, #0b5fae 100%) fixed;
+           linear-gradient(#c9f6ff, #55c8f0 25%, #1789d2 50%, #0a559e 75%, #052a5c) fixed;
          display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; }
   nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
   /* Aqua gel buttons: a glassy blue pill with a hard white shine on its top half and a glow pooling at the bottom.
@@ -105,7 +105,7 @@
     canvas { width: 100vw; border-radius: 0; }
     nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: calc(100vw - 24px); }
     nav button { padding: 12px 8px; font-size: 15px; }
-    #turn { display: block; color: #0a3a6a; font-size: 14px; opacity: .85; text-align: center; }
+    #turn { display: block; color: #e0f8ff; text-shadow: 0 1px 2px #052a5c; font-size: 14px; opacity: .85; text-align: center; }
   }
   /* Phones on their side: the board takes the whole screen, buttons tuck into a menu. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -168,6 +168,7 @@
 
 <script src="game.js"></script>
 <script src="art.js"></script>
+<script src="aquarium.js"></script>
 <script src="audio.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -552,27 +553,95 @@ function box(x, y, w, h, r, fill, edge, line = 3) {
 }
 
 // Polished chrome with a cool aqua cast: bright top, dark mid band, a second light pick-up low down.
+// ---- Materials. The cabinet is painted once (frameArt), so these can afford many passes. ----
 const CHROME = ['#ffffff', '#dbeaf4', '#7d97ab', '#eaf6ff', '#4f6b80'];
 const INK = '#0a3358'; // the dark bed every rim and outline sits in
 const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, ...CHROME);
 const chromeDisc = (x, y, r) => gradient(ctx, x - r, y - r, x + r, y + r, '#ffffff', '#9fb6c8', '#f2faff', '#56718a');
 
-// Polished chrome trim: dark bed, metal band, specular line.
-function goldRim(x, y, w, h, r, line) {
-  box(x, y, w, h, r, 'transparent', INK, line + 3);
-  box(x, y, w, h, r, 'transparent', brass(y - line, y + h + line), line);
-  box(x, y - line * 0.25, w, h, r, 'transparent', '#ffffff80', 1);
+// Chrome tubing: any path stroked as a polished pipe. Concentric strokes build the cross-section
+// (dark edges, a bright crown, the dark horizon band where the sky's reflection ends, a hot line
+// down the middle); then the sky above and the ground below are reflected along its length.
+const PIPE = [[1, '#06121f'], [0.92, '#243c52'], [0.82, '#7e9ab0'], [0.7, '#eef7fd'], [0.58, '#b5cada'],
+  [0.47, '#2c465e'], [0.34, '#5b7890'], [0.22, '#d2e4ef'], [0.09, '#ffffff']];
+function chromePipe(trace, t, y0, y1) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = '#021428aa'; ctx.shadowBlur = t * 1.4; ctx.shadowOffsetY = t * 0.4;
+  ctx.lineWidth = t; ctx.strokeStyle = PIPE[0][1]; ctx.beginPath(); trace(); ctx.stroke();
+  ctx.shadowColor = 'transparent';
+  ctx.filter = `blur(${Math.min(0.9, t * 0.05)}px)`; // melt the bands into one curved surface
+  for (const [w, col] of PIPE) { ctx.lineWidth = t * w; ctx.strokeStyle = col; ctx.beginPath(); trace(); ctx.stroke(); }
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'soft-light'; // the world reflected in it: sky blue above, deep water below
+  ctx.lineWidth = t * 0.92;
+  ctx.strokeStyle = gradient(ctx, 0, y0, 0, y1, '#7fdcff', '#3aa8e8', '#e8f8ff', '#0a3a6a', '#4cb6ee');
+  ctx.beginPath(); trace(); ctx.stroke();
+  ctx.restore();
+}
+const pipeRect = (x, y, w, h, r, t) => chromePipe(() => ctx.roundRect(x, y, w, h, r), t, y, y + h);
+const pipeRing = (x, y, r, t) => chromePipe(() => ctx.arc(x, y, r, 0, Math.PI * 2), t, y - r, y + r);
+
+// A sharp four-point glint with a soft bloom, where a light catches the chrome.
+function glint(x, y, s) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.filter = `blur(${s * 0.35}px)`;
+  disc(ctx, x, y, s * 1.6, 'rgba(200,245,255,0.35)');
+  ctx.filter = 'none';
+  oval(ctx, x, y, s * 2.6, s * 0.16, 'rgba(255,255,255,0.95)');
+  oval(ctx, x, y, s * 0.16, s * 1.9, 'rgba(255,255,255,0.95)');
+  disc(ctx, x, y, s * 0.35, '#ffffff');
+  ctx.restore();
+}
+
+// Tinted glass set into the cabinet: light caustics drifting through it, a glow rising from below,
+// a curved sheen across its top half and a bright lip along the upper edge.
+function glassPanel(x, y, w, h, r, top, mid, bottom, rng) {
+  box(x, y, w, h, r, gradient(ctx, 0, y, 0, y + h, top, mid, bottom));
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.filter = 'blur(1.4px)';
+  for (let i = 0; i < Math.ceil((w * h) / 2600); i++) { // caustics: tangled bright threads
+    const cy = y + rng() * h, amp = 3 + rng() * 9, f = 0.02 + rng() * 0.05, ph = rng() * 7;
+    ctx.strokeStyle = `rgba(170,240,255,${0.05 + rng() * 0.07})`; ctx.lineWidth = 0.8 + rng() * 1.6;
+    ctx.beginPath();
+    for (let px = x - 10; px <= x + w + 10; px += 6) ctx.lineTo(px, cy + Math.sin(px * f + ph) * amp + Math.sin(px * f * 2.7 + ph) * amp * 0.4);
+    ctx.stroke();
+  }
+  ctx.filter = 'none';
+  const glow = ctx.createRadialGradient(x + w / 2, y + h * 1.05, 0, x + w / 2, y + h * 1.05, Math.max(w, h) * 0.6);
+  glow.addColorStop(0, 'rgba(110,235,255,0.38)'); glow.addColorStop(1, 'rgba(110,235,255,0)');
+  ctx.fillStyle = glow; ctx.fillRect(x, y, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  oval(ctx, x + w / 2, y - h * 0.32, w * 0.72, h * 0.78, gradient(ctx, 0, y, 0, y + h * 0.46, '#ffffff66', '#ffffff14', '#ffffff00'));
+  ctx.restore();
+  box(x + 1.5, y + 1.5, w - 3, h - 3, Math.max(0, r - 1.5), 'transparent', gradient(ctx, 0, y, 0, y + h, '#ffffffaa', '#ffffff00', '#02142866', '#02142899'), 1.5);
 }
 
 function gloss(x, y, w, h, r) {
   box(x + 4, y + 3, w - 8, h * 0.45, r, gradient(ctx, 0, y, 0, y + h * 0.45, '#ffffff38', '#ffffff00'));
 }
 
+// A glass orb: refracts light to its lower half, darkens at the rim, a window highlight on top.
+function orb(c, x, y, r, hue) {
+  disc(c, x, y + r * 0.25, r * 1.02, '#02142855');
+  disc(c, x, y, r, radial(c, x, y, r, `hsl(${hue} 100% 96%)`, `hsl(${hue} 90% 62%)`, `hsl(${hue} 95% 30%)`, `hsl(${hue} 100% 14%)`));
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  oval(c, x, y + r * 0.45, r * 0.62, r * 0.34, `hsla(${hue}, 100%, 75%, 0.55)`);
+  c.restore();
+  c.filter = `blur(${Math.max(0.3, r * 0.04)}px)`;
+  oval(c, x - r * 0.12, y - r * 0.5, r * 0.55, r * 0.28, 'rgba(255,255,255,0.88)');
+  c.filter = 'none';
+  disc(c, x + r * 0.5, y + r * 0.45, r * 0.08, '#ffffffcc');
+}
+
 function badge(x, y, r) {
-  disc(ctx, x, y + 4, r + 10, '#0006');
-  disc(ctx, x, y, r + 10, INK);
-  disc(ctx, x, y, r + 9, chromeDisc(x, y, r));
-  disc(ctx, x, y, r + 3, gradient(ctx, x, y - r, x, y + r, '#56718a', '#f2faff')); // inner bevel
+  disc(ctx, x, y + 3, r + 7, '#02142866');
+  pipeRing(x, y, r + 4, 6.5);
   disc(ctx, x, y, r + 1, '#04203f');
   disc(ctx, x, y, r, radial(ctx, x, y - r * 0.3, r * 1.1, '#e8fbff', '#7fd6ff', '#2a8ad8', '#0b4f9a'));
 }
@@ -586,14 +655,18 @@ function badgeGlass(x, y, r) {
   disc(ctx, x + r * 0.55, y + r * 0.5, r * 0.07, '#ffffff70');
 }
 
-// Glass tube with gold caps, for the ball stack and fever meter.
+// A chrome cylinder seen side-on (tube caps): the pipe's cross-section laid across its width.
+const cylinder = (x0, x1) => gradient(ctx, x0, 0, x1, 0, '#0b1f33', '#6f8ba0', '#e6f3fb', '#ffffff', '#8aa3b6', '#55708a', '#cfe2ee', '#3a5468');
+// Glass tube with chrome caps, for the ball stack and fever meter.
 function tube(x) {
-  box(x - 24, 196, 48, 450, 23, gradient(ctx, x - 24, 0, x + 24, 0, ...CHROME), INK, 2);
+  box(x - 22, 198, 44, 446, 21, '#02142888');
+  box(x - 20, 200, 40, 442, 19, gradient(ctx, x - 20, 0, x + 20, 0, '#5fb8e8aa', '#06305acc', '#0b4f8acc', '#04284ccc', '#5fb8e8aa'));
   box(x - 18, 205, 36, 432, 16, '#021428');
   box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#021428', '#0d4378', '#18609e', '#021428'));
-  for (const y of [192, 632]) {
-    box(x - 28, y, 56, 18, 7, brass(y, y + 18), INK, 2);
-    box(x - 24, y + 3, 48, 4, 2, '#ffffff50');
+  for (const y of [190, 630]) {
+    box(x - 27, y + 2, 54, 22, 8, '#02142888');
+    box(x - 27, y, 54, 20, 8, cylinder(x - 27, x + 27), INK, 1.5);
+    oval(ctx, x, y + 1.5, 24, 2.2, '#ffffffb0');
   }
 }
 
@@ -602,87 +675,101 @@ const shine = x => {
   box(x + 9, 220, 3, 400, 2, '#ffffff18');
 };
 
-function rivet(x, y) {
-  disc(ctx, x + 0.5, y + 1.5, 5, '#0006');
-  disc(ctx, x, y, 5, INK);
-  disc(ctx, x, y, 4, radial(ctx, x - 1, y - 1, 4.5, '#ffffff', '#c8dbe8', '#4f6b80'));
-}
+// One bubble painted at 4x, stamped wherever bubbles move every frame (blur passes are too slow per frame).
+const bubbleSprite = canvasOf(96, 96);
+bubble(bubbleSprite.getContext('2d'), 48, 48, 46, 0.6);
 
-function gem(x, y, r, hue) {
-  for (const a of [-0.6, 0.6, Math.PI / 2]) { // fresh green leaves, each with a glossy midrib
-    const lx = x + Math.cos(a + Math.PI / 2) * r * 1.3, ly = y + Math.sin(a + Math.PI / 2) * r * 1.3;
-    oval(ctx, lx, ly, r * 0.95, r * 0.42, gradient(ctx, x, y, x, y + r * 2, '#d8ff9a', '#5cc23a', '#1f7a1a'), a + Math.PI / 2);
-    oval(ctx, lx, ly, r * 0.6, r * 0.08, '#ffffff70', a + Math.PI / 2);
-  }
-  disc(ctx, x, y + 2, r + 4, '#0006');
-  disc(ctx, x, y, r + 4, INK);
-  disc(ctx, x, y, r + 3, chromeDisc(x, y, r));
-  disc(ctx, x, y, r, radial(ctx, x, y, r, `hsl(${hue} 100% 92%)`, `hsl(${hue} 85% 55%)`, `hsl(${hue} 90% 18%)`));
-  oval(ctx, x - r * 0.3, y - r * 0.4, r * 0.4, r * 0.22, '#ffffffcc', -0.5);
-}
+// Side columns (ball stack, fever meter) are centred COL from each edge; score plates sit at PLATE_Y.
+const COL = 46, PLATE_Y = 21;
+// Side panels start at PANEL_Y; each label is centred between the panel's rim and its badge at BADGE_Y.
+const PANEL_Y = 94, BADGE_Y = 158, LABEL_Y = 116;
 
 // Everything that never changes is painted once into frameArt.
 const frameArt = hiCanvas(VW, CH);
 function paintFrame() {
-  const main = ctx;
+  const main = ctx, rng = makeRng('aero-cabinet'); // seeded: the same bubbles on every load
   ctx = scaled2d(frameArt);
-  // aqua glass: sky-bright at the top, deepening to ocean blue, lit by soft out-of-focus bubbles
-  box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.25, CH, '#8fe2ff', '#2ea4e6', '#1272c2', '#0a4f94'));
+  // The cabinet: sky at the top falling to deep water, sun shafts slanting down, caustics below.
+  box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.2, CH, '#c8f4ff', '#5cc6f2', '#1a86d4', '#0b5aa8', '#073f80'));
   ctx.save();
-  ctx.clip();
+  ctx.beginPath(); ctx.roundRect(0, 0, VW, CH, 22); ctx.clip();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.filter = 'blur(6px)';
-  for (let i = 0; i < 26; i++) { // bokeh: soft discs, each with a brighter rim
-    const bx = Math.random() * VW, by = Math.random() * CH, br = 8 + Math.random() * 36, a = 0.05 + Math.random() * 0.08;
-    disc(ctx, bx, by, br, `rgba(220,250,255,${a})`);
-    ctx.strokeStyle = `rgba(255,255,255,${a * 1.6})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(bx, by, br, 0, 7); ctx.stroke();
+  ctx.filter = 'blur(14px)';
+  for (let i = 0; i < 7; i++) { // sun shafts from beyond the top-left corner
+    const a = 0.32 + i * 0.13 + rng() * 0.05, spread = 0.025 + rng() * 0.04, L = CH * 1.6, ox = -120 + rng() * 260;
+    ctx.fillStyle = `rgba(230,252,255,${0.05 + rng() * 0.05})`;
+    ctx.beginPath(); ctx.moveTo(ox, -40);
+    ctx.lineTo(ox + Math.cos(a - spread) * L, -40 + Math.sin(a - spread) * L);
+    ctx.lineTo(ox + Math.cos(a + spread) * L, -40 + Math.sin(a + spread) * L);
+    ctx.fill();
   }
-  ctx.filter = 'blur(18px)';
-  ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 40; // a broad soft swoosh of light across the cabinet
-  ctx.beginPath(); ctx.moveTo(-60, CH * 0.82); ctx.bezierCurveTo(VW * 0.3, CH * 0.55, VW * 0.65, CH * 1.05, VW + 60, CH * 0.62); ctx.stroke();
+  ctx.filter = 'blur(1.6px)';
+  for (let i = 0; i < 60; i++) { // caustic net, strongest toward the bottom
+    const cy = CH * (0.45 + 0.55 * Math.sqrt(rng())), amp = 4 + rng() * 10, f = 0.012 + rng() * 0.03, ph = rng() * 7;
+    ctx.strokeStyle = `rgba(160,240,255,${0.03 + rng() * 0.05})`; ctx.lineWidth = 1 + rng() * 2;
+    ctx.beginPath();
+    for (let x = -10; x <= VW + 10; x += 8) ctx.lineTo(x, cy + Math.sin(x * f + ph) * amp + Math.sin(x * f * 2.3 + ph * 1.7) * amp * 0.5);
+    ctx.stroke();
+  }
+  ctx.filter = 'blur(8px)';
+  for (let i = 0; i < 14; i++) { // far-off bubbles, out of focus
+    disc(ctx, rng() * VW, rng() * CH, 10 + rng() * 34, `rgba(220,250,255,${0.04 + rng() * 0.05})`);
+  }
   ctx.filter = 'none';
   ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
-  gloss(0, 0, VW, CH * 0.6, 22);
-  goldRim(5, 5, VW - 10, CH - 10, 18, 4);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(0, 0, VW, CH, 22); ctx.clip();
+  oval(ctx, VW / 2, -CH * 0.08, VW * 0.7, CH * 0.3, gradient(ctx, 0, 0, 0, CH * 0.22, '#ffffff70', '#ffffff00')); // sky sheen
+  ctx.restore();
+  pipeRect(4, 4, VW - 8, CH - 8, 18, 7);
+
+  // Layout: each side column is centred on COL (the ball stack and fever meter), its panel 66 wide
+  // with ~9px clear round the tube; the header is a full pill whose round ends hold the corner orbs.
   ctx.save();
   ctx.translate(0, TOP);
+  const panels = [[COL - 33, PANEL_Y, 66, 702 - PANEL_Y], [VW - COL - 33, PANEL_Y, 66, 702 - PANEL_Y]], header = [14, 8, VW - 28, 80];
+  for (const [x, y, w, h] of panels) glassPanel(x, y, w, h, 33, '#0b4f8add', '#06386ae6', '#04284cee', rng);
+  glassPanel(...header, 40, '#a6f2ff', '#3ab4ee', '#0d5fae', rng);
+  // Bubbles live inside the glass, behind everything set into it: never on a rim or a control.
+  const inGlass = (x, y, w, h, r, n, rise) => {
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+    for (let i = 0; i < n; i++) { const rr = 1.8 + rng() ** 2 * 5; bubble(ctx, x + 4 + rng() * (w - 8), y + h - rng() ** rise * h, rr, rng() * 6.28, 0.8); }
+    ctx.restore();
+  };
+  for (const [x, y, w, h] of panels) inGlass(x, y, w, h, 33, 16, 0.6);
+  inGlass(...header, 40, 22, 1);
+  for (const [x, y, w, h] of panels) pipeRect(x, y, w, h, 33, 6);
+  pipeRect(...header, 40, 7);
 
-  for (const x of [8, VW - 92]) { // recessed side panels
-    box(x, 96, 84, VH - 130, 30, gradient(ctx, 0, 96, 0, VH, '#063a6acc', '#04284ccc'));
-    box(x + 2, 98, 80, VH - 134, 28, 'transparent', '#02142899', 4);
-    goldRim(x, 96, 84, VH - 130, 30, 2);
+  for (const x of [110, 710]) { // score plates: deep blue glass in chrome, centred in the header
+    glassPanel(x, PLATE_Y, 180, 54, 27, '#02184a', '#0b46b0', '#1f7ae8', rng);
+    pipeRect(x, PLATE_Y, 180, 54, 27, 6);
   }
-  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#9ff0ff', '#35b2ec', '#0f6cbc', '#0a4f94')); // header: a glossy aqua bar
-  gloss(14, 8, VW - 28, 84, 26);
-  goldRim(14, 8, VW - 28, 84, 30, 3);
 
-  // chrome surround for the play field
-  box(FX - 17, FY - 17, W + 34, H + 34, 22, '#0008');
-  goldRim(FX - 10, FY - 10, W + 20, H + 20, 14, 10);
+  // The play field sits behind a chrome pipe, with a dark gasket and a soft drop shadow.
+  box(FX - 18, FY - 14, W + 36, H + 36, 22, '#02142866');
   box(FX - 3, FY - 3, W + 6, H + 6, 6, '#021428');
-  for (let x = FX + 40; x < FX + W; x += 80) { rivet(x, FY - 10); rivet(x, FY + H + 10); }
-  for (let y = FY + 40; y < FY + H; y += 80) { rivet(FX - 10, y); rivet(FX + W + 10, y); }
-  for (const [x, y, hue] of [[34, 34, 190], [VW - 34, 34, 190], [322, 54, 120], [678, 54, 120], [34, VH - 28, 175], [VW - 34, VH - 28, 175]])
-    gem(x, y, 9, hue);
+  pipeRect(FX - 9, FY - 9, W + 18, H + 18, 14, 16);
 
-  for (const x of [110, 710]) { // score plates: deep blue glass in chrome
-    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#03205a', '#0d4fc0', '#1f7ae8'));
-    box(x + 2, 30, 176, 50, 25, 'transparent', '#0008', 4);
-    gloss(x, 28, 180, 54, 22);
-    goldRim(x, 28, 180, 54, 27, 3);
+  tube(COL);
+  tube(VW - COL);
+  for (const x of [COL, VW - COL]) { badge(x, BADGE_Y, 20); badgeGlass(x, BADGE_Y, 20); }
+
+  // Glass orbs: centred in the header's round ends, midway between each score plate and the
+  // medallion, and in the round foot of each side panel.
+  const foot = 702 - 33;
+  for (const [x, y, hue] of [[14 + 40, 48, 192], [VW - 54, 48, 192], [350, 48, 130], [VW - 350, 48, 130], [COL, foot, 175]]) {
+    pipeRing(x, y, 11.5, 4.5);
+    orb(ctx, x, y, 9.5, hue);
   }
-  tube(46);
-  tube(VW - 46);
-  badge(46, 156, 28);
-  badgeGlass(46, 156, 28);
-  badge(VW - 46, 156, 28);
-  badgeGlass(VW - 46, 156, 28);
-
+  pipeRing(VW - COL, foot, 15.5, 5); // the right foot holds a bigger orange orb: the oranges left (drawFrame)
+  orb(ctx, VW - COL, foot, 13, 28);
+  for (const [x, y, s] of [[FX + 30, FY - 9, 4], [FX + W - 60, FY + H + 9, 3.5], [VW - 60, 8, 3.5]]) glint(x, y, s);
   ctx.restore();
+
   const img = ctx.getImageData(0, 0, frameArt.width, frameArt.height), d = img.data; // fine grain so fills don't look flat
-  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 6; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   ctx.putImageData(img, 0, 0);
   ctx = main;
 }
@@ -717,16 +804,16 @@ function drawStrip() {
 
 function drawFrame() {
   for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, `BEST · ${db.current}`.toUpperCase(), best, 0]]) {
-    text(label, x + 24, 44, 13, '#bff4ff', 'left');
+    text(label, x + 24, PLATE_Y + 16, 13, '#bff4ff', 'left');
     const size = 24 * (1 + 0.18 * pop);
-    if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, 63, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
-    text(value.toLocaleString(), x + 158, 63, size, aquaText(63, size), 'right');
+    if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, PLATE_Y + 35, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
+    text(value.toLocaleString(), x + 158, PLATE_Y + 35, size, aquaText(PLATE_Y + 35, size), 'right');
   }
   const who = CHARACTERS[g.power];
 
   // left: balls remaining
-  text('BALLS', 46, 112, 14, '#e6fbff');
-  text(g.ballsLeft, 46, 158, 30 * (1 + 0.35 * countPop), '#8dff6a');
+  text('BALLS', COL, LABEL_Y, 14, '#e6fbff');
+  text(g.ballsLeft, COL, BADGE_Y, 23 * (1 + 0.35 * countPop), '#8dff6a');
   if (ballStack.length) for (const side of [-1, 1]) { // light bars that rise and fall with the stack
     const bx = 46 + side * 13.5, top = barTop - 6, bottom = 634, pulse = 0.8 + 0.2 * Math.sin(clock * 4 + side);
     ctx.globalCompositeOperation = 'lighter';
@@ -735,7 +822,36 @@ function drawFrame() {
     disc(ctx, bx, top + 2, 4.5, `rgba(200,255,170,${0.55 * pulse})`);
     ctx.globalCompositeOperation = 'source-over';
   }
+  // The ball stack stands in a tank of water: a rippling surface, light wavering through it and
+  // bubbles rising past the balls (some behind them, some in front).
+  const tankTop = 214, tankBottom = 634, surf = y => tankTop + Math.sin(y * 0.4 + clock * 3) * 1.6;
+  path(ctx, gradient(ctx, 0, tankTop, 0, tankBottom, '#5fd8ff55', '#1aa0d866', '#0b5a9a88', '#04305a99'), () => {
+    ctx.moveTo(29, tankBottom + 2);
+    for (let px = 29; px <= 63; px += 2) ctx.lineTo(px, surf(px));
+    ctx.lineTo(63, tankBottom + 2);
+    ctx.closePath();
+  });
+  ctx.strokeStyle = '#d8f8ffcc'; ctx.lineWidth = 1.2; // the meniscus
+  ctx.beginPath(); for (let px = 30; px <= 62; px += 2) ctx.lineTo(px, surf(px)); ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) { // caustics swaying down the tank
+    ctx.strokeStyle = `rgba(160,240,255,${0.12 - i * 0.03})`; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let py = tankTop + 6; py <= tankBottom; py += 8) ctx.lineTo(46 + Math.sin(py * 0.05 + clock * 1.6 + i * 2.1) * (6 + i * 3), py);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  const tankBubble = (i, front) => { // bubble i rises on its own clock, wobbling as it goes
+    const speed = 0.11 + (i * 0.037) % 0.08, k = (clock * speed + i * 0.318) % 1, r = 1.8 + (i * 1.7) % 3;
+    if ((i % 2 === 0) !== front) return;
+    const by = tankBottom - k * (tankBottom - tankTop - 6), bx = 46 + Math.sin(clock * 2.3 + i * 1.9) * (4 + (i % 3) * 3);
+    ctx.globalAlpha = Math.min(1, (1 - k) * 6, k * 10);
+    ctx.drawImage(bubbleSprite, bx - r, by - r, r * 2, r * 2);
+    ctx.globalAlpha = 1;
+  };
+  for (let i = 0; i < 12; i++) tankBubble(i, false);
   for (const b of ballStack) if (clock >= b.at) drawBall(ctx, 46, b.y);
+  for (let i = 0; i < 12; i++) tankBubble(i, true);
   for (const b of ballsLeaving) { // the ball just shot floats up and fades
     ctx.globalAlpha = Math.max(0, 1 - b.t / 0.35);
     drawBall(ctx, 46, b.y - b.t * 140);
@@ -745,9 +861,9 @@ function drawFrame() {
 
   // right: fever meter fills as oranges are cleared
   const x = VW - 46;
-  text('FEVER', x, 112, 14, '#e6fbff');
-  const ms = 24 * (1 + 0.5 * multPop);
-  text(`×${multiplier(g)}`, x, 158, ms, aquaText(158, ms));
+  text('FEVER', x, LABEL_Y, 14, '#e6fbff');
+  const ms = 19 * (1 + 0.5 * multPop);
+  text(`×${multiplier(g)}`, x, BADGE_Y, ms, aquaText(BADGE_Y, ms));
   for (let i = 0; i < 25; i++) { // each segment fills from its bottom as the meter rises through it
     const fill = Math.max(0, Math.min(1, feverShown * 25 - i));
     if (fill <= 0) continue;
@@ -779,7 +895,7 @@ function drawFrame() {
     text(label, x, 631 - at * 415, 14);
   }
   shine(x);
-  text(`${g.totalOrange - g.orangeHit} orange`, x, 662, 13, '#ffc27a');
+  text(String(g.totalOrange - g.orangeHit), x, 702 - 33, 15, '#ffffff'); // in the orange orb at the foot
 
   // status line under the board
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
@@ -787,7 +903,7 @@ function drawFrame() {
     g.magnet && 'Orange Magnet ready'].filter(Boolean).join(' · ');
   const n = x => x.toLocaleString();
   const shot = g.state === 'flying' && g.shotHits ? `${g.fever ? 'Fever  ' : ''}${n(g.seg.points)} × ${g.seg.hits} = ${n(g.seg.points * g.seg.hits + g.seg.style)}` : '';
-  text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#eafcff');
+  text(shot || `Destroy all the orange pegs to win  ·  ${effects || `Green pegs: ${who.blurb}`}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#eafcff');
 }
 
 // The character medallion, centred on LAUNCHER: sunburst, a blue ring scored with circle lines,
@@ -807,15 +923,12 @@ function powerCharge() {
 }
 function drawLauncher() {
   const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
-  for (let i = 0; i < 16; i++) { // sunburst petals behind the ring
-    const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 70, py = y + Math.sin(a) * 70;
-    oval(ctx, px, py + 2, 16, 9, '#0004', a);
-    oval(ctx, px, py, 16, 9, radial(ctx, px - 3, py - 3, 17, '#ffffff', i % 2 ? '#7fe3ff' : '#a6f07a', i % 2 ? '#1478c8' : '#2f8f22'), a);
-    oval(ctx, px - Math.cos(a) * 3, py - Math.sin(a) * 3 - 2, 8, 2.6, '#ffffffb0', a); // glass glint
+  for (let i = 0; i < 14; i++) { // a halo of water bubbles drifting round the ring, each bobbing on its own
+    const a = (i / 14) * Math.PI * 2 + clock * 0.12, wob = Math.sin(clock * 1.7 + i * 2.1);
+    const d = RING_OUT + 9 + (i % 3) * 3 + wob * 2, r = 6 + ((i * 7) % 5) + wob * 0.6;
+    ctx.drawImage(bubbleSprite, x + Math.cos(a) * d - r, y + Math.sin(a) * d - r, r * 2, r * 2);
   }
-  disc(ctx, x, y + 4, RING_OUT + 4, '#0006');
-  disc(ctx, x, y, RING_OUT + 4, INK);
-  disc(ctx, x, y, RING_OUT + 3, chromeDisc(x, y, RING_OUT));
+  disc(ctx, x, y + 5, RING_OUT + 5, '#02142866');
   const hue = RING_HUE[g.power] ?? 212;
   disc(ctx, x, y, RING_OUT, hsl(hue, 80, 12));
   disc(ctx, x, y, RING_OUT - 1, radial(ctx, x, y - 10, RING_OUT, hsl(hue, 95, 68), hsl(hue, 70, 50), hsl(hue, 78, 33), hsl(hue, 80, 18)));
@@ -827,6 +940,7 @@ function drawLauncher() {
     ctx.stroke();
   }
   oval(ctx, x - 12, y - RING_OUT + 7, 26, 4, '#ffffff40', -0.25); // shine on the ring
+  pipeRing(x, y, RING_OUT + 1, 8); // chrome bezel
   badge(x, y, 40);
   ctx.save(); // the character lives inside the bubble
   ctx.beginPath();
@@ -957,6 +1071,16 @@ function drawField() {
   for (const p of g.pegs) { // a lit peg squashes up and settles back
     const k = (clock - (litAt.get(p) ?? -9)) / 0.3;
     scaled(p.x, p.y, k < 1 ? 1 + 0.45 * Math.sin(k * Math.PI) * (1 - k) : 1, () => drawPeg(ctx, p));
+  }
+  const oranges = g.pegs.filter(p => p.type === 'orange' && !p.hit);
+  if (g.state === 'aim' && oranges.length && oranges.length <= 6) { // the last few oranges pulse while you aim
+    const k = calm.matches ? 0.5 : 0.5 + 0.5 * Math.sin(clock * 4.5);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of oranges) {
+      disc(ctx, p.x, p.y, PEG_R + 5 + 3 * k, `rgba(255,150,40,${0.1 + 0.22 * k})`);
+      disc(ctx, p.x, p.y, PEG_R * 0.7, `rgba(255,230,170,${0.25 * k})`);
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
   for (const p of pops) { // cleared pegs swell and fade out, one after another
     if (p.age < 0) { drawPeg(ctx, p.peg); continue; }
@@ -1330,13 +1454,21 @@ function animateGauges(dt) {
 function animate(dt) {
   clock += dt;
   // Camera: in close-up it follows the ball (or holds on the last peg's explosion), else eases back out.
-  const ball = closeBall && g.balls.includes(closeBall) ? closeBall : g.balls[0], on = zoomed() && !calm.matches;
+  // The close-up's ball left the board (caught in the basket, or out the bottom) before the last
+  // orange: end the close-up there. Don't hop to another ball (a Multiball twin across the board)
+  // or keep the slow motion running on an empty board.
+  if (closeBall && !g.balls.includes(closeBall)) { closeBall = closePeg = null; closeUntil = Math.min(closeUntil, clock); }
+  const ball = closeBall ?? g.balls[0], on = zoomed() && !calm.matches;
   // Frame the ball and the peg it is heading for together; once it hits, the ball alone.
   const focus = !on ? null : ball && clock < closeUntil && closePeg ? { x: (ball.x + closePeg.x) / 2, y: (ball.y + closePeg.y) / 2 } : (ball ?? focusAt);
   const tz = focus ? 2.1 : 1, tx = focus ? focus.x : W / 2, ty = focus ? focus.y : H / 2;
-  cam.z += (tz - cam.z) * Math.min(1, dt * (tz > cam.z ? 7 : g.fever ? 6 : 3));
-  cam.x += (tx - cam.x) * Math.min(1, dt * 10);
-  cam.y += (ty - cam.y) * Math.min(1, dt * 10);
+  const zoomRate = Math.min(1, dt * (tz > cam.z ? 7 : g.fever ? 6 : 3));
+  cam.z += (tz - cam.z) * zoomRate;
+  // Following, the view tracks the ball briskly; pulling out, it pans no faster than it zooms, so the
+  // board opens up from where the action was instead of whipping across while still close.
+  const panRate = focus ? Math.min(1, dt * 10) : zoomRate;
+  cam.x += (tx - cam.x) * panRate;
+  cam.y += (ty - cam.y) * panRate;
   for (const b of booms) b.age += dt;
   booms = booms.filter(b => b.age < 0.5);
   for (const b of banners) b.age += dt;

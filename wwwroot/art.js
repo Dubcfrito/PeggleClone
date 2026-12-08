@@ -110,6 +110,33 @@ function radial(c, x, y, r, ...stops) {
   return g;
 }
 
+// A soap-and-water bubble: clear in the middle and milky toward the rim (Fresnel), a thin-film
+// rainbow round the edge, light pooling at the bottom, a window highlight and a glint.
+function bubble(c, x, y, r, spin = 0, a = 1) {
+  c.save();
+  c.globalAlpha = a;
+  const body = c.createRadialGradient(x, y, 0, x, y, r);
+  body.addColorStop(0, 'rgba(255,255,255,0.02)');
+  body.addColorStop(0.68, 'rgba(200,245,255,0.07)');
+  body.addColorStop(0.9, 'rgba(215,248,255,0.26)');
+  body.addColorStop(1, 'rgba(255,255,255,0.6)');
+  disc(c, x, y, r, body);
+  const film = c.createConicGradient(spin, x, y);
+  ['#ff6fd84a', '#ffe36f55', '#6fffc455', '#6fcaff55', '#b56fff4a', '#ff6fd84a'].forEach((s, i, all) => film.addColorStop(i / (all.length - 1), s));
+  c.lineWidth = r * 0.17; c.strokeStyle = film;
+  c.beginPath(); c.arc(x, y, r * 0.89, 0, Math.PI * 2); c.stroke();
+  c.globalCompositeOperation = 'lighter';
+  oval(c, x + r * 0.12, y + r * 0.6, r * 0.55, r * 0.2, 'rgba(150,240,255,0.28)');
+  c.globalCompositeOperation = 'source-over';
+  c.filter = `blur(${Math.max(0.4, r * 0.05)}px)`;
+  oval(c, x - r * 0.36, y - r * 0.44, r * 0.33, r * 0.17, 'rgba(255,255,255,0.92)', -0.75);
+  c.filter = 'none';
+  disc(c, x + r * 0.45, y + r * 0.36, Math.max(0.6, r * 0.07), 'rgba(255,255,255,0.85)');
+  c.lineWidth = Math.max(0.7, r * 0.035); c.strokeStyle = 'rgba(255,255,255,0.65)';
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+  c.restore();
+}
+
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 // Pegs are painted once per look at 3x into sprites, then stamped (and rotated for bricks).
@@ -564,57 +591,88 @@ function paintCharacter(c, kind, look, time) {
   c.restore();
 }
 
-// The free-ball bucket: one piece. A single gold trim runs up the left ramp, round the rim and
-// down the right ramp, drawn exactly as thick as the ramps' collision capsules (RAMP_R).
-// Call with front=false before the balls and true after, so a caught ball drops inside.
-// covered: a domed lid closes the mouth (fireball / Spirit Return), along game.js's lidPoints.
+// The free-ball bucket: one piece of aqua glass in a chrome-pipe trim that runs up the left ramp,
+// round the rim and down the right ramp, drawn exactly as thick as the ramps' collision capsules
+// (RAMP_R). Call with front=false before the balls and true after, so a caught ball drops inside.
+// covered: a glass dome closes the mouth (fireball / Spirit Return), along game.js's lidPoints.
+const BUCKET_CHROME = [[1, '#06121f'], [0.84, '#46647c'], [0.68, '#eef7fd'], [0.52, '#9fb8ca'], [0.38, '#2c465e'], [0.22, '#d2e4ef'], [0.09, '#ffffff']];
 function drawBucket(c, x, width, time, front, covered) {
   const half = width / 2, y = BUCKET_Y, base = y + RAMP_H, outer = half + RAMP_W, t = RAMP_R * 2;
-  const gold = gradient(c, 0, y - 10, 0, base + 4, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e');
   const stroke = (style, line, draw) => { c.strokeStyle = style; c.lineWidth = line; c.beginPath(); draw(); c.stroke(); };
+  const chrome = (draw, w) => { // the bands blurred a touch so they melt into one round pipe
+    c.save(); c.filter = 'blur(0.45px)';
+    for (const [k, col] of BUCKET_CHROME) stroke(col, w * k, draw);
+    c.restore();
+  };
   c.lineCap = c.lineJoin = 'round';
   if (!front) {
-    oval(c, x, base + 3, outer + 6, 6, '#0006'); // shadow on the floor
-    path(c, '#000', () => c.ellipse(x, y, half, 8, 0, 0, 7)); // the mouth: black inside
-    path(c, gradient(c, 0, y - 8, 0, y + 2, '#26262c', '#000000'), () => { // far inner wall catches a little light
+    c.save(); c.filter = 'blur(3px)'; oval(c, x, base + 4, outer + 4, 5, '#02142888'); c.restore(); // soft shadow on the floor
+    path(c, gradient(c, 0, y - 8, 0, y + 8, '#0b3a66', '#04203f'), () => c.ellipse(x, y, half, 8, 0, 0, 7)); // water inside
+    path(c, '#9fe8ff40', () => c.ellipse(x + half * 0.15, y + 2, half * 0.55, 2.4, 0, 0, 7)); // light on its surface
+    path(c, gradient(c, 0, y - 8, 0, y + 2, '#5fc8f0', '#0b4f8a00'), () => { // the far wall, lit through the glass
       c.ellipse(x, y, half - 1, 7, 0, Math.PI, 0);
       c.ellipse(x, y + 3, half - 4, 5, 0, 0, Math.PI, true);
     });
-    const back = () => c.ellipse(x, y, half, 8, 0, Math.PI, 0);
-    stroke('#2a1204', t + 3, back);
-    stroke(gold, t, back);
+    chrome(() => c.ellipse(x, y, half, 8, 0, Math.PI, 0), t + 3);
     return;
   }
-  // body: ramps and cup as one shape, lit like polished metal
-  path(c, gradient(c, x - outer, 0, x + outer, 0, '#031614', '#0e5a52', '#1f9a88', '#8ff2de', '#24a090', '#0e5a52', '#031614'), () => {
+  const body = () => {
     c.moveTo(x - outer, base + 4);
     c.lineTo(x - half, y);
     c.ellipse(x, y, half, 8, 0, Math.PI, 0, true);
     c.lineTo(x + outer, base + 4);
     c.closePath();
-  });
-  path(c, '#00000040', () => c.ellipse(x, base + 2, half + RAMP_W * 0.6, 5, 0, 0, 7)); // shade where it meets the floor
-  const lid = lidPoints(x, half);
-  const dome = () => { c.moveTo(...lid[0]); for (const p of lid.slice(1)) c.lineTo(...p); };
-  if (covered) { // lid body sits inside the rim
-    path(c, gradient(c, 0, y - 10, 0, y + 8, '#c9fff2', '#3fc0aa', '#0e5a52'), () => { dome(); c.ellipse(x, y, half, 8, 0, 0, Math.PI); c.closePath(); });
-    path(c, '#ffffff55', () => c.ellipse(x - half * 0.2, y - 5, half * 0.35, 2, -0.05, 0, 7)); // sheen
+  };
+  // body: tinted glass, brightest down the middle where it faces you, deepening toward the sides
+  path(c, gradient(c, x - outer, 0, x + outer, 0, '#04284cdd', '#1478c8d0', '#5fd0f5cc', '#d8f8ffdd', '#5fd0f5cc', '#1478c8d0', '#04284cdd'), body);
+  c.save();
+  c.beginPath(); body(); c.clip();
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) { // caustics drifting through the glass
+    c.strokeStyle = `rgba(170,245,255,${0.16 - i * 0.04})`; c.lineWidth = 1.2;
+    c.beginPath();
+    for (let px = x - outer; px <= x + outer; px += 4) c.lineTo(px, y + 6 + i * 4 + Math.sin(px * 0.11 + time * 2.2 + i * 2) * 2);
+    c.stroke();
   }
-  // trim: one unbroken path, so the ramps and rim read as a single piece
+  c.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 4; i++) { // little bubbles rising up through the glass and popping at the rim
+    const k = (time * 0.6 + i * 0.27) % 1, bx = x + Math.sin(i * 2.4 + time * 1.3) * (half + RAMP_W * 0.4) * 0.8, by = base + 2 - k * (RAMP_H + 6), r = 1.4 + (i % 2);
+    c.globalAlpha = Math.sin(k * Math.PI);
+    c.strokeStyle = '#ffffffcc'; c.lineWidth = 0.7; c.beginPath(); c.arc(bx, by, r, 0, 7); c.stroke();
+    disc(c, bx - r * 0.35, by - r * 0.35, r * 0.35, '#ffffff');
+  }
+  c.globalAlpha = 1;
+  // Form: the glass turns away from you underneath and at the far ends of the ramps...
+  path(c, gradient(c, 0, y - 6, 0, base + 4, '#ffffff00', '#ffffff00', '#0214285a', '#021428a8'), body);
+  path(c, gradient(c, x - outer, 0, x + outer, 0, '#021428a0', '#02142800', '#02142800', '#02142800', '#021428a0'), body);
+  // ...and catches the light in curved streaks that follow the bowl round.
+  c.filter = 'blur(1.2px)';
+  path(c, gradient(c, 0, y, 0, base, '#ffffffd0', '#ffffff30'), () => c.ellipse(x - half * 0.5, y + RAMP_H * 0.55, half * 0.14, RAMP_H * 0.42, 0.12, 0, 7));
+  path(c, gradient(c, 0, y, 0, base, '#ffffff90', '#ffffff10'), () => c.ellipse(x + half * 0.62, y + RAMP_H * 0.5, half * 0.06, RAMP_H * 0.36, -0.15, 0, 7));
+  c.filter = 'none';
+  c.globalCompositeOperation = 'lighter'; // light bounced up through the glass from the floor
+  path(c, gradient(c, 0, base - 8, 0, base + 4, '#6ff0ff00', '#6ff0ff55'), () => c.ellipse(x, base, half * 0.9, 6, 0, 0, 7));
+  c.globalCompositeOperation = 'source-over';
+  c.restore();
+  // The front lip: the thickness of the glass, seen where the rim comes towards you.
+  stroke('#ffffffb0', 1.6, () => c.ellipse(x, y + 3, half - 3, 6, 0, 0.15, Math.PI - 0.15));
+  stroke('#02142866', 1.2, () => c.ellipse(x, y + 5, half - 4, 6, 0, 0.2, Math.PI - 0.2));
+  // A rounded foot where the bowl meets the floor.
+  stroke(gradient(c, x - outer, 0, x + outer, 0, '#0b1f33', '#9fb8ca', '#ffffff', '#9fb8ca', '#0b1f33'), 2, () => c.ellipse(x, base + 2, half + RAMP_W * 0.55, 3.5, 0, 0, Math.PI));
+  // trim: one unbroken chrome pipe, so the ramps and rim read as a single piece
   const trim = (dy = 0) => {
     c.moveTo(x - outer, base + dy);
     c.lineTo(x - half, y + dy);
     c.ellipse(x, y + dy, half, 8, 0, Math.PI, 0, true);
     c.lineTo(x + outer, base + dy);
   };
-  stroke('#2a1204', t + 3, trim);
-  stroke(gold, t, trim);
-  stroke('#fffbe6b0', 1.3, () => trim(-RAMP_R * 0.55));
-  if (covered) { // lid edge: exactly the collision thickness
-    stroke('#2a1204', t + 3, dome);
-    stroke(gold, t, dome);
-    stroke('#fffbe6b0', 1.3, () => { c.moveTo(lid[1][0], lid[1][1] - RAMP_R * 0.55); c.lineTo(lid[2][0], lid[2][1] - RAMP_R * 0.55); });
+  chrome(trim, t + 3);
+  if (covered) { // the lid: a flat chrome disc set on the rim (it covers lidPoints' low dome)
+    const lidY = y - 4;
+    path(c, '#06121f', () => c.ellipse(x, lidY + 1.5, half + 3, 7.5, 0, 0, 7)); // its edge, in shadow
+    path(c, gradient(c, x - half, lidY - 7, x + half * 0.6, lidY + 7, '#ffffff', '#cfe2ee', '#7d97ab', '#eaf6ff', '#4f6b80'), () => c.ellipse(x, lidY, half + 2, 6.5, 0, 0, 7));
+    path(c, '#ffffffb0', () => c.ellipse(x - half * 0.25, lidY - 2.5, half * 0.45, 1.4, -0.03, 0, 7)); // sheen across the top
     const k = 3 + Math.sin(time * 5); // a twinkle on top
-    path(c, '#fffbe6', () => { c.moveTo(x, y - 9 - k * 2); c.lineTo(x + k * 0.5, y - 9); c.lineTo(x, y - 9 + k * 2); c.lineTo(x - k * 0.5, y - 9); c.closePath(); });
+    path(c, '#ffffff', () => { c.moveTo(x + half * 0.3, lidY - 3 - k * 2); c.lineTo(x + half * 0.3 + k * 0.5, lidY - 3); c.lineTo(x + half * 0.3, lidY - 3 + k * 2); c.lineTo(x + half * 0.3 - k * 0.5, lidY - 3); c.closePath(); });
   }
 }

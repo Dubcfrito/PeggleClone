@@ -127,7 +127,7 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
     G.step(g);
     return -g.balls[0].vy / vy;
   };
-  assert(hit(500) > 0.75 && hit(500) < 0.88, `hard bounce kept ${hit(500).toFixed(2)}`);
+  assert(hit(500) > 0.7 && hit(500) < 0.84, `hard bounce kept ${hit(500).toFixed(2)}`);
   assert(hit(1400) <= G.MAX_BOUNCE_SPEED / 1400 + 1e-9, `a long fall bounced back at ${(hit(1400) * 1400).toFixed(0)}`);
   assert(hit(30) < 0.5, `soft touch bounced ${hit(30).toFixed(2)}`);
 }
