@@ -51,6 +51,12 @@ public static class LevelGenerator
     // Moving pegs (and the Conveyor feature) arrived after daily-2026-12-06; dailies up to then draw
     // no motion at all, so their boards are exactly the ones players already scored on.
     const string LastStillDaily = "daily-2026-12-06";
+    // Peg fields (a whole board of round pegs, Peggle style) arrived after daily-2026-12-08. Whether a
+    // board is a field is rolled on its own rng stream (seed + "#field"), so every board that isn't a
+    // field comes out exactly as before, dailies, challenges and random levels alike.
+    const string LastNoFieldDaily = "daily-2026-12-08";
+    static readonly string[] FieldNames = ["Peg Field", "Rolling Field", "Clearings"];
+    const double FieldChance = 0.2, FieldGap = 2 * BallR + 26; // centre-to-centre floor: 42, the ball always fits between
     // Shapes that only read well with room to be big, and shapes that need the board's centre line.
     static bool Tall(int k) => k is 0 or 5 or Heart or 9 or Sunburst or Halo or Flower or Star or Moon or Mushroom or Butterfly or Pine
         or Hourglass or Fish or Crown or Smile;
@@ -667,6 +673,7 @@ public static class LevelGenerator
     // tier 0 = normal; challenge N passes N so levels get more oranges as you climb.
     public static Level Generate(string seed, int tier = 0)
     {
+        if (PegField(seed, tier) is Level field) return field;
         var rng = new Rng(seed);
         // Rails arrived on 2026-12-03; dailies up to then keep the layouts players already scored on.
         bool railsOk = !(seed.StartsWith("daily-") && string.CompareOrdinal(seed, "daily-2026-12-03") <= 0);
@@ -812,6 +819,49 @@ public static class LevelGenerator
         return new Level(seed, name, power, 10, pegs);
     }
 
+    // A board covered in round pegs: a staggered lattice (every other row offset by half a step),
+    // mirrored about the centre line. Rolling Field bends the rows into gentle waves; Clearings cuts
+    // a few round pockets out of it. Returns null when this seed isn't a field (or is a pinned daily).
+    static Level? PegField(string seed, int tier)
+    {
+        if (seed.StartsWith("daily-") && string.CompareOrdinal(seed, LastNoFieldDaily) <= 0) return null;
+        var r = new Rng(seed + "#field");
+        if (r.Next() >= FieldChance) return null;
+        int variant = r.Int(FieldNames.Length);
+        double dx = r.Between(52, 58), dy = r.Between(40, 45), top = r.Between(140, 152);
+        double amp = variant == 1 ? r.Between(10, 16) : 0, freq = r.Between(0.008, 0.014), phase = r.Between(0, 2 * Math.PI);
+        var holes = new List<(double x, double y, double rad)>();
+        if (variant == 2)
+            for (int n = 1 + r.Int(2), i = 0; i < n; i++)
+                holes.Add((r.Between(110, W / 2 - 20), r.Between(200, 430), r.Between(42, 66)));
+        bool InHole(double x, double y) => holes.Any(h => Dist(Math.Min(x, W - x) - h.x, y - h.y) < h.rad);
+        var pegs = new List<Peg>();
+        for (int j = 0; ; j++)
+        {
+            double y = top + j * dy;
+            if (y > 480) break;
+            double off = j % 2 == 0 ? 0 : dx / 2;
+            for (int k = 0; ; k++)
+            {
+                double d = off + k * dx; // distance from the centre line
+                if (W / 2 + d > W - 55) break;
+                foreach (double x in d == 0 ? [W / 2.0] : new[] { W / 2.0 - d, W / 2.0 + d })
+                {
+                    double py = y + amp * Math.Sin(d * freq + phase);
+                    if (py < 135 || py > 485 || InHole(x, py)) continue;
+                    if (pegs.Any(q => Dist(q.X - x, q.Y - py) < FieldGap)) continue;
+                    pegs.Add(new Peg(Math.Round(x, 2), Math.Round(py, 2), null, "blue"));
+                }
+            }
+        }
+        var order = Enumerable.Range(0, pegs.Count).ToArray();
+        for (int i = order.Length - 1; i > 0; i--) { int j = r.Int(i + 1); (order[i], order[j]) = (order[j], order[i]); }
+        int oranges = tier > 0 ? Math.Min(Math.Min(40, 22 + 2 * tier), pegs.Count / 2) : Math.Min(25, pegs.Count / 3);
+        for (int i = 0; i < order.Length; i++)
+            pegs[order[i]] = pegs[order[i]] with { Type = i < oranges ? "orange" : i < oranges + 2 ? "green" : "blue" };
+        return new Level(seed, FieldNames[variant], Powers[r.Int(Powers.Length)], 10, pegs);
+    }
+
     public static void SelfTest()
     {
         var tiers = new[] { 0, 5, 30 };
@@ -835,6 +885,20 @@ public static class LevelGenerator
                 throw new Exception($"seed{i}: not deterministic");
         }
         if (used.Count != Powers.Length) throw new Exception("some character never chosen");
+        // Peg fields: none on a pinned daily, about one board in five otherwise, every style seen, all dense.
+        for (int d = 1; d <= 8; d++)
+            if (PegField($"daily-2026-12-0{d}", 0) != null) throw new Exception($"daily-2026-12-0{d} became a peg field");
+        var fields = Enumerable.Range(0, 500).Select(i => PegField("field" + i, i % 7)).OfType<Level>().ToList();
+        if (fields.Count < 60 || fields.Count > 140) throw new Exception($"{fields.Count} of 500 boards are peg fields");
+        foreach (var n in FieldNames) if (!fields.Any(f => f.Name == n)) throw new Exception($"{n} never made");
+        foreach (var f in fields)
+        {
+            if (f.Pegs.Count < 75) throw new Exception($"{f.Seed} [{f.Name}]: only {f.Pegs.Count} pegs");
+            if (f.Pegs.Count(p => p.Type == "green") != 2) throw new Exception($"{f.Seed}: green count");
+            for (int a = 0; a < f.Pegs.Count; a++)
+                for (int b = a + 1; b < f.Pegs.Count; b++)
+                    if (Dist(f.Pegs[a].X - f.Pegs[b].X, f.Pegs[a].Y - f.Pegs[b].Y) < FieldGap - 1e-6) throw new Exception($"{f.Seed}: pegs too close for the ball");
+        }
         for (int d = 1; d <= 5; d++)
             if (Array.IndexOf(Powers, Generate($"daily-2026-12-0{d}").Power) >= OldPowers) throw new Exception("an old daily got a new power");
         var names = Enumerable.Range(0, 300).SelectMany(i => Generate("shape" + i).Name.Split(" · ")).ToHashSet();
