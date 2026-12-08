@@ -261,7 +261,7 @@ const api = async (path, body) => {
 };
 const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 
-// Drawn scenery shows at once; backgrounds/1.jpg to 8.jpg replace it when present: openly licensed
+// Drawn scenery shows at once; backgrounds/aero1.jpg to aero8.jpg replace it when present: openly licensed
 // sky, water and aurora photos for the Frutiger Aero look (sources in backgrounds/CREDITS.txt; the
 // earlier painting set is kept in backgrounds/classic/).
 const BACKGROUND_COUNT = 8;
@@ -280,7 +280,7 @@ function loadScenery() {
     c.fillStyle = '#04284c2e';
     c.fillRect(0, 0, W, H);
   };
-  img.src = `backgrounds/${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`;
+  img.src = `backgrounds/aero${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`; // new names: the edge caches .jpg for hours
 }
 
 let loadId = 0, loadMsg = 'Loading…';
