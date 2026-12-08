@@ -7,6 +7,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pegfall</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="description" content="Aim, shoot and clear the orange pegs. A new daily board every day, endless challenges and a shared scoreboard.">
+<meta property="og:title" content="Pegfall">
+<meta property="og:description" content="Aim, shoot and clear the orange pegs. A new daily board every day.">
+<meta property="og:image" content="https://study.wyattlotz.com/icon-512.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -34,6 +43,30 @@
   dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
                background: #0006; box-shadow: inset 0 2px 6px #000a; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
+  /* Results: a gold-framed menu with big lettered headings */
+  #end { max-width: 400px; width: min(400px, calc(100vw - 24px)); padding: 22px 24px 18px; overflow-x: hidden;
+         background: radial-gradient(ellipse at 50% 0%, #ffffff30, #ffffff00 55%), repeating-conic-gradient(from 0deg at 50% 18%, #ffffff0a 0 10deg, #ffffff00 10deg 20deg), linear-gradient(170deg, #3b1a7a, #1a0a3a 70%);
+         box-shadow: inset 0 0 0 4px #f2c453, inset 0 0 0 7px #7a4a0e, inset 0 0 0 9px #2a1204, inset 0 0 40px #000a, 0 0 0 2px #2a1204, 0 24px 70px #000e, 0 0 60px #ffb02e44; }
+  #end[open] { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+  #end[open]::backdrop { animation: fade .4s; }
+  @keyframes pop { from { transform: scale(.6) rotate(-3deg); opacity: 0; } }
+  @keyframes fade { from { opacity: 0; } }
+  #endTitle { font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .02em; transform: rotate(-2deg);
+              background: linear-gradient(#fffbe6, #ffe14d 45%, #f29a1f 55%, #c85a0e); -webkit-background-clip: text; background-clip: text; color: transparent;
+              -webkit-text-stroke: 1.5px #2a1204; filter: drop-shadow(0 3px 0 #2a1204) drop-shadow(0 0 14px #ffb02e99); }
+  #end.lost #endTitle { background-image: linear-gradient(#e8f4ff, #8fc4ff 50%, #3a6ad0); filter: drop-shadow(0 3px 0 #0b1236) drop-shadow(0 0 12px #5aa0ff88); }
+  #end #rank { display: inline-block; padding: 4px 26px; margin: 2px 0; border-radius: 6px; font-size: 18px;
+               background: linear-gradient(#d24aa2, #7a1660); box-shadow: inset 0 0 0 2px #ffe08a, 0 3px 0 #2a1204;
+               clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%); }
+  #end #rank:empty { display: none; }
+  #total { font-size: 46px; font-weight: 700; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums;
+           text-shadow: 0 3px 0 #2a1204, 0 0 20px #8fd0ff99; }
+  #end #breakdown { background: #0005; border-radius: 14px; padding: 6px; box-shadow: inset 0 2px 8px #000a, 0 1px 0 #ffffff22; }
+  #end details { font-size: 13px; color: #ffe9a0; margin: 6px 0; cursor: pointer; }
+  #end p { margin: 6px 0 10px; font-size: 14px; color: #ffe9a0; }
+  #end .primary { display: block; width: 80%; margin: 4px auto 10px; padding: 13px 22px; font-size: 21px; }
+  #end .minor button { padding: 6px 14px; font-size: 13px; background: linear-gradient(#ffffff30, #ffffff08) padding-box, linear-gradient(#4a3a7a, #2a1a52) padding-box;
+                       box-shadow: inset 0 0 0 1.5px #b8a0e8, 0 3px 0 #2a1204, 0 6px 12px #0008; }
   #rank { font-size: 22px; font-weight: 700; letter-spacing: .08em; color: #fff8e0; text-shadow: 0 2px 0 #2a1204, 0 0 14px #ffb02e99; }
   #breakdown { margin: 6px auto 8px; font-size: 14px; }
   #breakdown li:last-child { color: #ffe14d; font-weight: 700; }
@@ -94,13 +127,13 @@
 <dialog id="end">
   <h2 id="endTitle"></h2>
   <div id="rank"></div>
+  <div id="total"></div>
   <canvas id="hero" width="120" height="120" style="width:120px;height:120px;box-shadow:none;cursor:default" aria-hidden="true"></canvas>
   <ul id="breakdown"></ul>
-  <pre id="shareBox"></pre>
+  <details><summary>Share text</summary><pre id="shareBox"></pre></details>
   <p id="best"></p>
-  <button id="share">Share score</button>
-  <button id="again">Play again</button>
-  <button id="next">Random level</button>
+  <button id="next" class="primary">Random level</button>
+  <div class="minor"><button id="again">Replay this level</button> <button id="share">Share score</button></div>
 </dialog>
 
 <dialog id="players">
@@ -151,7 +184,7 @@ let shownAngle = 0;
 // Close-up on the last orange peg: camera (zoom, centre), how long it holds, the ball it follows.
 let cam = { z: 1, x: W / 2, y: H / 2 }, closeUntil = -1, focusUntil = -1, focusAt = null, closeBall = null, closePeg = null, timeScale = 1;
 // Explosions, style-shot banners, flashes on the fever holes, confetti out of a hole.
-let booms = [], banners = [], holeFlash = [], confetti = [];
+let booms = [], banners = [], holeFlash = [], confetti = [], endAt = 0, nextCheer = 0;
 // When the fever rainbow started being painted on (0 = not yet); it is drawn left to right.
 let rainbowAt = 0;
 const RAINBOW_DRAW = 1.4;
@@ -163,15 +196,16 @@ const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: M
 // &as=CHARACTER plays it with any character instead of the level's own (scores are kept per character).
 // Once today's daily is played in this browser, opening the bare site or reloading any page but a
 // challenge deals a fresh random board instead (the Daily button and shared links still work).
+const PLAYED = 'pegfall:played', played = () => { try { return JSON.parse(localStorage.getItem(PLAYED)) || []; } catch { return []; } };
 const DAILY_DONE = 'pegfall:dailyDone', newSeed = () => Math.random().toString(36).slice(2, 8);
 let firstLoad = true, playAs = null;
 function load() {
-  let q = new URLSearchParams(location.search);
+  let q = new URLSearchParams(location.search), reloaded = false;
   if (firstLoad) {
     firstLoad = false;
     let done = false;
     try { done = localStorage.getItem(DAILY_DONE) === today(); } catch {}
-    const reload = performance.getEntriesByType?.('navigation')[0]?.type === 'reload';
+    const reload = reloaded = performance.getEntriesByType?.('navigation')[0]?.type === 'reload';
     if (done && !q.has('challenge') && (reload || ![...q.keys()].length)) {
       q = new URLSearchParams({ level: newSeed() });
       history.replaceState(null, '', '?' + q);
@@ -189,6 +223,11 @@ function load() {
     const d = q.get('daily');
     // Future dates are refused (here and on the server) so tomorrow's board can't be practised.
     seed = /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today() ? d : today();
+  }
+  // Reloading a level you already finished moves on: replaying one takes the Replay button.
+  if (reloaded && played().includes(board())) {
+    history.replaceState(null, '', mode === 'challenge' ? '?challenge=' + progress() : '?level=' + newSeed());
+    return load();
   }
   start();
 }
@@ -241,7 +280,7 @@ async function start() {
     return;
   }
   loadScenery();
-  ended = false;
+  ended = false; endAt = 0;
   angle = 0;
   popups = [];
   sparks = [];
@@ -272,10 +311,13 @@ async function finish() {
   if (mode === 'challenge' && g.state === 'won') {
     try { localStorage.setItem('pegfall:challenge', Math.max(progress(), +seed + 1)); } catch {}
   }
+  try { localStorage.setItem(PLAYED, JSON.stringify([board(), ...played().filter(b => b !== board())].slice(0, 300))); } catch {}
   if (mode === 'daily' && seed === today()) try { localStorage.setItem(DAILY_DONE, today()); } catch {}
   const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}${playAs ? `&as=${playAs}` : ''}`;
   shareMessage = shareText(g, `${title()} (${db.current})`, url);
-  $('endTitle').textContent = g.state === 'won' ? 'Level cleared!' : 'Out of balls';
+  $('end').className = g.state;
+  $('endTitle').textContent = g.state === 'won' ? 'Level Cleared!' : 'Out of Balls';
+  countUp($('total'), g.score);
   const r = rank(g), n = x => x.toLocaleString();
   $('rank').textContent = g.state === 'won' ? `${r.icon} ${r.name.toUpperCase()} ${r.icon}` : '';
   const shots = g.shots.reduce((t, s) => t + s.points - s.hole, 0), hole = g.shots.reduce((t, s) => t + s.hole, 0);
@@ -286,13 +328,24 @@ async function finish() {
   $('best').textContent = standing
     ? `${db.current}'s best here: ${myBest(standing.level).toLocaleString()} (rank ${place} of ${standing.level.length})`
     : 'Score not saved: server unreachable';
-  $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'Random level';
+  $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'New level';
   $('share').textContent = 'Share score';
   $('hero').width = $('hero').height = Math.round(120 * DPR);
   const hero = scaled2d($('hero'));
   hero.clearRect(0, 0, 120, 120);
   drawCharacter(hero, g.power, 60, 62, 48);
   $('end').showModal();
+}
+
+// The total ticks up from zero when the results open.
+function countUp(el, to) {
+  const t0 = performance.now();
+  const tickUp = now => {
+    const k = Math.min(1, (now - t0) / 1200);
+    el.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString();
+    if (k < 1) requestAnimationFrame(tickUp);
+  };
+  requestAnimationFrame(tickUp);
 }
 
 async function share() {
@@ -848,7 +901,7 @@ function drawField() {
     ctx.save();
     ctx.globalAlpha = 1 - sink;
     ctx.translate(0, sink * 70);
-    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false);
+    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, false, bucketCovered(g));
     ctx.restore();
   }
 
@@ -901,7 +954,7 @@ function drawField() {
     ctx.save();
     ctx.globalAlpha = 1 - sink;
     ctx.translate(0, sink * 70);
-    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true);
+    drawBucket(ctx, bucketX(g), bucketWidth(g), clock, true, bucketCovered(g));
     ctx.restore();
   }
   if (g.fever) drawHoles(true);
@@ -998,47 +1051,51 @@ function drawField() {
 }
 
 // Fever floor: five holes worth 10k / 50k / 100k / 50k / 10k (100k each once every peg is lit),
-// rising with the gold pillars between them. front = false draws the holes (behind the ball),
-// true the pillars (in front of it, as the ball drops past them).
+// rising with the domes between them (quarter domes in the corners). front = false draws the holes
+// (behind the ball), true the domes and the prize plates (in front of it, as the ball drops past).
 const HOLE_HUES = { 10000: [190, 200], 50000: [300, 320], 100000: [42, 30] };
 function drawHoles(front) {
-  const capY = postY(g), clear = g.pegs.every(p => p.hit), top = capY + 4;
+  const capY = postY(g), clear = g.pegs.every(p => p.hit), top = capY + 14, cy = capY + POST_R;
+  const hole = i => {
+    const value = clear ? CLEAR_HOLE : HOLE_POINTS[i], [h1, h2] = HOLE_HUES[value];
+    const flash = holeFlash[i] === undefined ? 0 : Math.max(0, 1 - (clock - holeFlash[i]) / 0.8);
+    return { value, h1, h2, big: value >= 100000, flash, pulse: 0.5 + 0.5 * Math.sin(clock * 4 + i * 0.9), cx: (i + 0.5) * HOLE_W };
+  };
   if (!front) {
-    for (let i = 0; i < 5; i++) {
-      const x0 = i * HOLE_W + (i ? POST_R - 2 : 0), x1 = (i + 1) * HOLE_W - (i < 4 ? POST_R - 2 : 0), w = x1 - x0, cx = (x0 + x1) / 2;
-      const value = clear ? CLEAR_HOLE : HOLE_POINTS[i], [h1, h2] = HOLE_HUES[value], big = value >= 100000;
-      const flash = holeFlash[i] === undefined ? 0 : Math.max(0, 1 - (clock - holeFlash[i]) / 0.8), pulse = 0.5 + 0.5 * Math.sin(clock * 4 + i * 0.9);
-      const r = 16; // rounded top corners
-      const shape = () => { ctx.moveTo(x0, H + 2); ctx.lineTo(x0, top + r); ctx.arcTo(x0, top, x0 + r, top, r); ctx.lineTo(x1 - r, top); ctx.arcTo(x1, top, x1, top + r, r); ctx.lineTo(x1, H + 2); ctx.closePath(); };
-      // the basket: a rich glossy face with a dark mouth opening along its top
-      path(ctx, gradient(ctx, 0, top, 0, H, `hsl(${h1} 85% ${58 + 25 * flash}%)`, `hsl(${h2} 80% 40%)`, `hsl(${h2} 75% 22%)`), shape);
-      ctx.strokeStyle = '#2a1204'; ctx.lineWidth = 3; ctx.stroke();
+    for (let i = 0; i < 5; i++) { // a glowing pit behind each gap
+      const { h1, h2, big, flash, pulse, cx } = hole(i), x0 = i * HOLE_W, x1 = x0 + HOLE_W;
+      path(ctx, gradient(ctx, 0, top, 0, H, `hsl(${h1} 70% ${30 + 30 * flash}%)`, `hsl(${h2} 75% 14%)`, '#05030a'), () => ctx.rect(x0, top, HOLE_W, H - top + 2));
       ctx.save();
-      ctx.beginPath(); shape(); ctx.clip();
-      oval(ctx, cx, top + 1, w / 2 - 8, 7, gradient(ctx, 0, top - 6, 0, top + 8, '#000000', '#1a0a20'));
       ctx.globalCompositeOperation = 'lighter';
-      oval(ctx, cx, top + 14, w / 2 - 14, 4, `rgba(255,255,255,${0.22 + 0.12 * pulse + 0.5 * flash})`); // gloss band
-      if (big) disc(ctx, cx, top + 26, 60, `hsla(48 100% 60% / ${0.14 + 0.12 * pulse})`);
+      oval(ctx, cx, top + 10, HOLE_W / 2 - POST_R + 6, 16, `hsla(${h1} 100% 60% / ${0.12 + 0.1 * pulse + 0.5 * flash})`);
+      if (big) disc(ctx, cx, top + 26, 50, `hsla(48 100% 60% / ${0.12 + 0.12 * pulse})`);
       ctx.restore();
-      // the prize, on a dark plaque
-      const ly = top + 30, size = big ? 21 : 17, label = value.toLocaleString();
-      box(cx - w / 2 + 14, ly - 13, w - 28, 26, 13, '#1a0a20b0', big ? '#ffd765' : `hsl(${h1} 90% 75%)`, 1.5);
-      text(label, cx, ly + 1, size, big ? goldText(ly, size) : '#ffffff');
-      if (big) for (let k = 0; k < 3; k++) { // twinkles over the jackpot
-        const a = clock * 1.3 + k * 2.1, sx = cx + Math.cos(a) * (w / 2 - 22), sy = top + 26 + Math.sin(a * 1.7) * 9, tw = 0.5 + 0.5 * Math.sin(clock * 6 + k);
-        ctx.globalCompositeOperation = 'lighter';
-        disc(ctx, sx, sy, 5 * tw, '#fff6c040'); disc(ctx, sx, sy, 1.6, `rgba(255,255,230,${tw})`);
-        ctx.globalCompositeOperation = 'source-over';
-      }
     }
     return;
   }
-  for (const x of postXs) { // gold pillars with round caps: what the ball bounces off
-    const pillar = () => { ctx.moveTo(x - POST_R, H + 4); ctx.lineTo(x - POST_R, capY); ctx.arc(x, capY, POST_R, Math.PI, 0); ctx.lineTo(x + POST_R, H + 4); ctx.closePath(); };
-    ctx.save(); ctx.translate(2, 3); path(ctx, '#0006', pillar); ctx.restore();
-    path(ctx, gradient(ctx, x - POST_R, 0, x + POST_R, 0, '#7a4a0e', '#ffd765', '#fffbe6', '#e0a732', '#7a4a0e'), pillar);
+  for (const x of domeXs) { // the domes the ball bounces off: dark steel, gold rim, an inner ring
+    const dome = (r = POST_R) => { ctx.moveTo(x - r, H + 4); ctx.arc(x, cy, r, Math.PI, 0); ctx.lineTo(x + r, H + 4); ctx.closePath(); };
+    ctx.save(); ctx.translate(2, 3); path(ctx, '#0007', dome); ctx.restore();
+    path(ctx, gradient(ctx, 0, capY, 0, cy, '#ffe9a0', '#d8a23a', '#7a4a0e'), dome);
     ctx.strokeStyle = '#2a1204'; ctx.lineWidth = 2.5; ctx.stroke();
-    disc(ctx, x - 3.5, capY - 4, 3.2, '#ffffffd0');
+    path(ctx, gradient(ctx, x - POST_R, capY, x + POST_R, cy, '#5ea8ff', '#1d4fa8', '#0b1d4a'), () => dome(POST_R - 6));
+    path(ctx, gradient(ctx, 0, capY + 10, 0, cy, '#9ad0ff', '#2a62c4', '#10265c'), () => dome(POST_R - 16));
+    ctx.strokeStyle = '#ffd765'; ctx.lineWidth = 2; ctx.stroke();
+    disc(ctx, x, cy, 7, gradient(ctx, 0, cy - 7, 0, cy, '#fffbe6', '#c48a22'));
+    ctx.save(); ctx.beginPath(); dome(POST_R - 6); ctx.clip(); // gloss along the top
+    oval(ctx, x - POST_R * 0.25, capY + 13, POST_R * 0.45, 4, '#ffffff60');
+    ctx.restore();
+  }
+  for (let i = 0; i < 5; i++) { // the prize on a plate that rides over the domes' feet
+    const { value, h1, big, flash, cx } = hole(i), size = big ? 22 : 19, ly = H - 15, w = big ? 112 : 96;
+    box(cx - w / 2, ly - 14, w, 28, 14, `hsl(${h1} 60% ${10 + 20 * flash}%)`, big ? '#ffd765' : `hsl(${h1} 90% 70%)`, 2);
+    text(value.toLocaleString(), cx, ly + 1, size, big ? goldText(ly, size) : '#ffffff');
+    if (big) for (let k = 0; k < 3; k++) { // twinkles over the jackpot
+      const a = clock * 1.3 + k * 2.1, sx = cx + Math.cos(a) * (w / 2 - 6), sy = ly + Math.sin(a * 1.7) * 14, tw = 0.5 + 0.5 * Math.sin(clock * 6 + k);
+      ctx.globalCompositeOperation = 'lighter';
+      disc(ctx, sx, sy, 5 * tw, '#fff6c040'); disc(ctx, sx, sy, 1.6, `rgba(255,255,230,${tw})`);
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 }
 
@@ -1293,7 +1350,11 @@ function frame(now) {
   drawFlyers();
   ctx.restore();
   announce();
-  if (!ended && (g.state === 'won' || g.state === 'lost')) finish();
+  if (!ended && (g.state === 'won' || g.state === 'lost')) { // let the party play out before the results
+    endAt ||= clock + (g.state === 'won' ? 4 : 1.6);
+    if (g.state === 'won' && clock > nextCheer && clock < endAt - 1) { burstConfetti(80 + Math.random() * (W - 160), H * (0.3 + Math.random() * 0.4), 70); nextCheer = clock + 0.55; }
+    if (clock >= endAt) finish();
+  }
   requestAnimationFrame(frame);
 }
 

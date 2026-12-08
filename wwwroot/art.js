@@ -567,7 +567,8 @@ function paintCharacter(c, kind, look, time) {
 // The free-ball bucket: one piece. A single gold trim runs up the left ramp, round the rim and
 // down the right ramp, drawn exactly as thick as the ramps' collision capsules (RAMP_R).
 // Call with front=false before the balls and true after, so a caught ball drops inside.
-function drawBucket(c, x, width, time, front) {
+// covered: a domed lid closes the mouth (fireball / Spirit Return), along game.js's lidPoints.
+function drawBucket(c, x, width, time, front, covered) {
   const half = width / 2, y = BUCKET_Y, base = y + RAMP_H, outer = half + RAMP_W, t = RAMP_R * 2;
   const gold = gradient(c, 0, y - 10, 0, base + 4, '#fffbe6', '#ffd765', '#c48a22', '#7a4a0e');
   const stroke = (style, line, draw) => { c.strokeStyle = style; c.lineWidth = line; c.beginPath(); draw(); c.stroke(); };
@@ -593,6 +594,12 @@ function drawBucket(c, x, width, time, front) {
     c.closePath();
   });
   path(c, '#00000040', () => c.ellipse(x, base + 2, half + RAMP_W * 0.6, 5, 0, 0, 7)); // shade where it meets the floor
+  const lid = lidPoints(x, half);
+  const dome = () => { c.moveTo(...lid[0]); for (const p of lid.slice(1)) c.lineTo(...p); };
+  if (covered) { // lid body sits inside the rim
+    path(c, gradient(c, 0, y - 10, 0, y + 8, '#c9fff2', '#3fc0aa', '#0e5a52'), () => { dome(); c.ellipse(x, y, half, 8, 0, 0, Math.PI); c.closePath(); });
+    path(c, '#ffffff55', () => c.ellipse(x - half * 0.2, y - 5, half * 0.35, 2, -0.05, 0, 7)); // sheen
+  }
   // trim: one unbroken path, so the ramps and rim read as a single piece
   const trim = (dy = 0) => {
     c.moveTo(x - outer, base + dy);
@@ -603,4 +610,11 @@ function drawBucket(c, x, width, time, front) {
   stroke('#2a1204', t + 3, trim);
   stroke(gold, t, trim);
   stroke('#fffbe6b0', 1.3, () => trim(-RAMP_R * 0.55));
+  if (covered) { // lid edge: exactly the collision thickness
+    stroke('#2a1204', t + 3, dome);
+    stroke(gold, t, dome);
+    stroke('#fffbe6b0', 1.3, () => { c.moveTo(lid[1][0], lid[1][1] - RAMP_R * 0.55); c.lineTo(lid[2][0], lid[2][1] - RAMP_R * 0.55); });
+    const k = 3 + Math.sin(time * 5); // a twinkle on top
+    path(c, '#fffbe6', () => { c.moveTo(x, y - 9 - k * 2); c.lineTo(x + k * 0.5, y - 9); c.lineTo(x, y - 9 + k * 2); c.lineTo(x - k * 0.5, y - 9); c.closePath(); });
+  }
 }

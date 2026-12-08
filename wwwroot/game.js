@@ -22,8 +22,10 @@ const STEP = 1 / 240;
 // Fever: after the last orange peg the bucket goes and the floor splits into five scoring holes,
 // with round posts rising between them.
 const HOLE_W = W / 5, HOLE_POINTS = [10000, 50000, 100000, 50000, 10000], CLEAR_HOLE = 100000;
-const POST_R = 11, POST_Y = 542, POST_RISE = 0.6, POST_DROP = 84; // pillar half-width (its rounded cap's radius) and cap centre
-const postXs = [1, 2, 3, 4].map(i => i * HOLE_W);
+// Between the holes: half-round domes on the floor (radius POST_R), and a quarter dome in each corner.
+// postY is the top of a dome; its centre is POST_R below, on the bottom edge once risen.
+const POST_R = 44, POST_Y = H - POST_R, POST_RISE = 0.6, POST_DROP = 84;
+const postXs = [1, 2, 3, 4].map(i => i * HOLE_W), domeXs = [0, ...postXs, W];
 const postY = g => POST_Y + POST_DROP * Math.max(0, 1 - g.feverT / POST_RISE);
 // Peg points (times the multiplier before fever; flat during fever) and the shot totals that earn a free ball.
 const PEG_POINTS = { blue: 10, green: 10, orange: 100, purple: 500 };
@@ -361,25 +363,33 @@ function tick(s) {
   if (s.fever) s.feverT += STEP;
 }
 // The floor: the bucket, or in fever the posts between the scoring holes.
-function collideFloor(g, ball) {
-  if (!g.fever) return collideBucket(g, ball);
+// covered: a lid closes the bucket's mouth, so the ball bounces off it instead of dropping in.
+function collideFloor(g, ball, covered = false) {
+  if (!g.fever) return collideBucket(g, ball, covered);
   let touched = false;
-  // The separators are pillars with rounded caps: a capsule from the cap down past the floor.
-  for (const x of postXs) touched = collideSeg(ball, x, postY(g), x, H + 40, POST_R) || touched;
+  for (const x of domeXs) touched = collide(ball, x, postY(g) + POST_R, POST_R) || touched;
   if (touched) capSpeed(ball);
   return touched;
 }
 
+// The bucket is closed while a fireball or Spirit Return ball is out: those bounce off the lid.
+const lidFor = (g, ball) => ball.fire || g.ghosts > 0;
+const bucketCovered = g => g.balls.some(b => lidFor(g, b)) || (g.state === 'aim' && g.fire);
+// The lid: a low dome across the mouth, rim to rim (drawn along the same points in art.js).
+const lidPoints = (bx, half) => [[bx - half, BUCKET_Y], [bx - half * 0.45, BUCKET_Y - 9], [bx + half * 0.45, BUCKET_Y - 9], [bx + half, BUCKET_Y]];
+
 // Ball against the moving bucket: solved in the bucket's own frame, so a rim or ramp
 // sweeping into the ball bats it away properly instead of sinking into it.
-function collideBucket(g, ball) {
-  const bx = bucketX(g), half = bucketWidth(g) / 2, vb = bucketVx(g);
+function collideBucket(g, ball, covered) {
+  const bx = bucketX(g), half = bucketWidth(g) / 2, vb = bucketVx(g), lid = covered && lidPoints(bx, half);
   let touched = false;
   ball.vx -= vb;
-  for (let pass = 0; pass < 2; pass++)
+  for (let pass = 0; pass < 2; pass++) {
     for (const d of [-1, 1]) {
       touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R) || touched;
     }
+    if (lid) for (let i = 0; i < 3; i++) touched = collideSeg(ball, ...lid[i], ...lid[i + 1], RAMP_R) || touched;
+  }
   ball.vx += vb;
   if (touched) capSpeed(ball);
   return touched;
@@ -409,7 +419,7 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
     tick(sim);
     if (ball.magnet) magnetPull(ball, g.pegs, isLit, STEP);
     const hit = moveBall(ball, g.pegs, STEP, light) && !ball.fire;
-    const bucket = collideFloor(sim, ball);
+    const bucket = collideFloor(sim, ball, ball.fire);
     pts.push([ball.x, ball.y]);
     if ((hit || bucket) && !cooling) {
       bounces.push(pts.length - 1);
@@ -442,7 +452,7 @@ function lastOrangeAhead(g, seconds = 0.45) {
         lit.add(p);
         if (lit.size === left.length) last = p;
       });
-      collideFloor(sim, ball);
+      collideFloor(sim, ball, lidFor(g, ball));
     }
     if (last) { found = { ball: b, peg: last }; break; }
   }
@@ -494,7 +504,7 @@ function step(g) {
       ball.lowestY = ball.y;
     }
     // Sick Shot: a real bounce up off the bucket's side or rim (not a graze on the way in), then the catch.
-    const floor = collideFloor(g, ball);
+    const covered = lidFor(g, ball), floor = collideFloor(g, ball, covered);
     if (floor && !g.fever && ball.vy < -SICK_BOUNCE) ball.sick = true;
     if (floor && g.fever) { // the fever pillars are hits too
       if (ball.touchPeg !== 'post' || g.time - ball.touchT > 0.1) g.events.push({ type: 'touch', x: ball.x, y: ball.y, peg: 'post', ball });
@@ -508,7 +518,7 @@ function step(g) {
       g.hole += points;
       g.events.push({ type: 'hole', hole, points, clear, x: ball.x, y: H });
       g.balls.splice(g.balls.indexOf(ball), 1);
-    } else if (!g.fever && prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
+    } else if (!g.fever && !covered && prevY < BUCKET_Y && ball.y >= BUCKET_Y && Math.abs(ball.x - bx) < half) {
       g.ballsLeft++;
       g.shotCaught = true;
       g.message = 'Free ball!';
@@ -618,8 +628,8 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth,
-    multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
+    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth, lidPoints, bucketCovered,
+    multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, domeXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
     PEG_POINTS, FEVER_POINTS, FIRE_R, GOLD, ZAP, MAGNET_RANGE, zapTargets, pegPose, posePegs, wrapX, DRIFT_PAD, DRIFT_SPAN,
   };
 }

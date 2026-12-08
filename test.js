@@ -320,7 +320,7 @@ for (const [extra, want] of [[true, null], [false, G.CLEAR_HOLE]]) {
   assert(G.postY({ feverT: 0 }) > G.postY({ feverT: 1 }), 'posts rise');
 }
 
-// The fever separators are solid pillars with round caps: a ball dropped onto one bounces off it
+// The fever separators are solid domes: a ball dropped onto one bounces off it
 // (never through it) and still ends up in a hole beside it.
 for (const dx of [0, 4, -7, 10]) {
   const g = G.createGame('pillar', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 200, type: 'orange' }, { x: 100, y: 150, type: 'blue' }] });
@@ -336,9 +336,9 @@ for (const dx of [0, 4, -7, 10]) {
     const b = g.balls[0];
     if (!b) break;
     if (b.vy < -20) bounced = true;
-    assert(Math.abs(b.x - G.postXs[1]) >= G.POST_R + G.BALL_R - 0.5 || b.y < G.postY(g) - 1, `ball inside the pillar at ${b.x.toFixed(1)},${b.y.toFixed(1)}`);
+    assert(Math.hypot(b.x - G.postXs[1], b.y - G.postY(g) - G.POST_R) >= G.POST_R + G.BALL_R - 0.5, `ball inside the dome at ${b.x.toFixed(1)},${b.y.toFixed(1)}`);
   }
-  assert(bounced, `ball dropped at +${dx} did not bounce off the pillar cap`);
+  assert(bounced, `ball dropped at +${dx} did not bounce off the dome`);
   assert(g.events.some(e => e.type === 'hole'), `ball dropped at +${dx} never reached a hole`);
 }
 
@@ -551,3 +551,25 @@ for (const a of [-0.8, -0.2, 0.3, 0.9]) {
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
 console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://study.wyattlotz.com/?daily=2026-12-06'));
 console.log('ok');
+// The lid: a plain ball dropped into the mouth is caught; a fireball, or any ball during
+// Spirit Return, bounces off the lid instead.
+for (const mode of ['plain', 'fire', 'ghost']) {
+  const g = G.createGame('lid', { name: '', power: 'multi', balls: 10, pegs: [{ x: 400, y: 300, type: 'orange' }] });
+  g.pegs = [];
+  // start where the bucket turns round (barely moving), so the drop lands mid-mouth
+  for (g.time = 0; G.bucketX(g) < G.bucketX({ ...g, time: g.time + 0.05 }); g.time += 0.01);
+  g.state = 'flying';
+  if (mode === 'ghost') g.ghosts = 1;
+  const x = G.bucketX(g);
+  g.balls = [{ x, y: G.BUCKET_Y - 40, vx: 0, vy: 300, age: 0, lowestY: 0, stall: 0, fire: mode === 'fire' }];
+  assert.strictEqual(G.bucketCovered(g), mode !== 'plain', `${mode}: lid shown`);
+  let bounced = false;
+  for (let i = 0; i < 60 && g.balls.length; i++) {
+    G.step(g);
+    if (g.balls[0]?.vy < 0) bounced = true;
+    for (const b of g.balls) assert(b.y < G.BUCKET_Y + G.BALL_R || mode === 'plain', `${mode} ball went through the lid`);
+  }
+  const caught = g.events.some(e => e.type === 'bucket');
+  assert.strictEqual(caught, mode === 'plain', `${mode}: caught=${caught}`);
+  if (mode !== 'plain') assert(bounced, `${mode} ball should bounce off the lid`);
+}
