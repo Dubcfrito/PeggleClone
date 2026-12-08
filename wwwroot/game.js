@@ -3,17 +3,21 @@ const W = 800, H = 600, PEG_R = 10, BALL_R = 8;
 // A brick is a square-cornered tile BRICK_HALF*2 long and BRICK_R*2 thick. With p.c (curvature,
 // 1/radius, signed) it bends along an arc whose centre lies on its left normal.
 const BRICK_R = 7, BRICK_HALF = 16;
-// Bounces keep 68% of impact speed with a little grip along the surface, and nothing leaves a
-// bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
+// Bounces keep 82% of impact speed (so about two thirds of the height: height goes with speed
+// squared, and 0.68 kept under half, which felt dead) with a little grip along the surface, and
+// nothing leaves a bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
 // Softer touches are damped harder so a resting ball settles; the bounce eases smoothly from
 // SOFT_BOUNCE (a touch) to BOUNCE (an impact of SOFT_SPEED or more), so no impact speed is a cliff.
-const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.68, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
-const FRICTION = 0.06, MAX_BOUNCE_SPEED = 620;
+const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.82, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
+const FRICTION = 0.06, MAX_BOUNCE_SPEED = 740;
 // Curved bricks are rails: they soak up most of a hit and have no grip, so the ball settles onto the curve and glides along it.
 const RAIL_BOUNCE = 0.4;
 // The cannon turns about LAUNCHER; the ball leaves the end of its barrel, MUZZLE further along it,
 // so the shot, the aim guide and the drawn barrel all share one axis.
-const LAUNCHER = { x: W / 2, y: 4 }, MUZZLE = 56;
+// LAUNCHER is the centre of the character medallion above the board (the cannon rides its ring),
+// low enough that even the widest shot leaves at the board's top edge, high enough that a straight
+// shot clears the top row of pegs (the generator keeps them below y 110).
+const LAUNCHER = { x: W / 2, y: -20 }, MUZZLE = 88;
 const launchPoint = angle => [LAUNCHER.x + Math.sin(angle) * MUZZLE, LAUNCHER.y + Math.cos(angle) * MUZZLE];
 // The bucket: gentle ramps either side of the opening, down to the floor. Each ramp is a
 // capsule of radius RAMP_R; its rounded top end is the corner of the mouth.
@@ -42,6 +46,8 @@ const STYLES = {
   sick: { name: 'Sick Shot', points: 25000 },           // bounces up off the bucket's side, then lands in it
 };
 const SICK_BOUNCE = 60; // px/s upward after the bucket contact: a bounce, not a roll
+// A ball crawling this long without getting any lower clears the lit pegs holding it up.
+const STUCK_TIME = 0.55;
 const LONG_SHOT = 350, RUSH = 5, SLIDE = 0.8, EXTREME_SLIDE = 2, SKILL_HITS = 5;
 // Powers: the fireball burns everything within FIRE_R of its centre (a ball of fire 2.5x the size);
 // Springy Pegs bounce back almost all of a hit; the Orange Magnet pulls toward the nearest orange
@@ -51,7 +57,7 @@ const SPIN_STOP = 2.2, SPIN_TIME = 3.1, SPIN_SLICES = 8; // the air-ball wheel
 
 // One character per level; hitting a green peg uses its power.
 const CHARACTERS = {
-  guide: { name: 'Professor Plume', power: 'Wise Eye', blurb: 'Shows every bounce for 3 shots.' },
+  guide: { name: 'Professor Plume', power: 'Wise Eye', blurb: 'Shows the first bounce for 3 shots.' },
   multi: { name: 'Bramble', power: 'Multiball', blurb: 'A second ball hops out.' },
   fire: { name: 'Ember', power: 'Fireball', blurb: 'Next ball burns through pegs.' },
   blast: { name: 'Buzzby', power: 'Pollen Burst', blurb: 'Lights every peg nearby.' },
@@ -323,7 +329,8 @@ function contact(p, ball) {
 
 // The ball against the point (cx, cy) of radius r; bounces it when solid. inside = the ball's
 // centre is already within the shape, so it is pushed out through that point, not away from it.
-function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
+// grip and bounce override the surface's defaults (the moving bucket grips the ball to carry it along).
+function collide(ball, cx, cy, r, solid = true, inside = false, rail = false, grip = FRICTION, bounce = BOUNCE) {
   const min = BALL_R + r, dx = ball.x - cx, dy = ball.y - cy, d2 = dx * dx + dy * dy;
   if (!inside && d2 >= min * min) return false;
   if (!solid) return true;
@@ -333,11 +340,11 @@ function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
   ball.y = cy + ny * min;
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn < 0) {
-    const k = Math.min(1, -vn / SOFT_SPEED), full = ball.spring ? SPRING_BOUNCE : rail ? RAIL_BOUNCE : BOUNCE, e = SOFT_BOUNCE + (full - SOFT_BOUNCE) * k;
+    const k = Math.min(1, -vn / SOFT_SPEED), full = ball.spring ? SPRING_BOUNCE : rail ? RAIL_BOUNCE : bounce, e = SOFT_BOUNCE + (full - SOFT_BOUNCE) * k;
     if (!rail) { // grip: shave a little off the sliding (tangential) part, more the harder the hit
       const vt = ball.vx * -ny + ball.vy * nx;
-      ball.vx -= FRICTION * k * vt * -ny;
-      ball.vy -= FRICTION * k * vt * nx;
+      ball.vx -= grip * k * vt * -ny;
+      ball.vy -= grip * k * vt * nx;
     }
     ball.vx -= (1 + e) * vn * nx;
     ball.vy -= (1 + e) * vn * ny;
@@ -350,6 +357,9 @@ function collide(ball, cx, cy, r, solid = true, inside = false, rail = false) {
 // The bucket sweeps until the tips of its ramps touch each wall. Big Basket eases it wider (and its
 // sweep shorter) over half a second instead of making it jump.
 const BUCKET_HALF = 42, WIDE_HALF = 90, BUCKET_GROW = 96, BUCKET_SPEED = 1.1;
+// The bucket grips (in its own frame, so a ball it sweeps into picks up its motion rather than the
+// ramp sliding under it) and bounces livelier than a peg: a moving bucket bats the ball away hard.
+const BUCKET_GRIP = 0.55, BUCKET_BOUNCE = 0.92;
 const bucketTarget = g => (g.wide ? WIDE_HALF : BUCKET_HALF);
 const bucketWidth = g => 2 * g.half;
 const bucketTravel = g => W / 2 - g.half - RAMP_W - RAMP_R;
@@ -386,9 +396,9 @@ function collideBucket(g, ball, covered) {
   ball.vx -= vb;
   for (let pass = 0; pass < 2; pass++) {
     for (const d of [-1, 1]) {
-      touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R) || touched;
+      touched = collideSeg(ball, bx + d * half, BUCKET_Y, bx + d * (half + RAMP_W), BUCKET_Y + RAMP_H, RAMP_R, BUCKET_GRIP, BUCKET_BOUNCE) || touched;
     }
-    if (lid) for (let i = 0; i < 3; i++) touched = collideSeg(ball, ...lid[i], ...lid[i + 1], RAMP_R) || touched;
+    if (lid) for (let i = 0; i < 3; i++) touched = collideSeg(ball, ...lid[i], ...lid[i + 1], RAMP_R, BUCKET_GRIP, BUCKET_BOUNCE) || touched;
   }
   ball.vx += vb;
   if (touched) capSpeed(ball);
@@ -397,10 +407,10 @@ function collideBucket(g, ball, covered) {
 
 // Where a shot at this angle will go, using exactly the per-step physics of step() (pegs and
 // the moving bucket), without lighting anything. Returns every step's position and the indices
-// where it bounced; stops a little after the last bounce asked for.
+// where it bounced; stops tailSteps after the last bounce asked for.
 // Pegs are not lit, but what lighting them would change for this ball is followed: a Big Basket or
 // the last orange peg (the bucket gives way to the fever posts) mid-flight.
-function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
+function predictPath(g, angle, maxBounces, maxSteps = 240 * 4, tailSteps = maxBounces > 1 ? 30 : 1) {
   const ball = arm(g, newBall(...launchPoint(angle), ...launchVelocity(angle)));
   const sim = { time: g.time, pegs: g.pegs, wide: g.wide, half: g.half, fever: g.fever, feverT: g.feverT }, pts = [], bounces = [], lit = new Set();
   let oranges = g.totalOrange - g.orangeHit;
@@ -424,7 +434,7 @@ function predictPath(g, angle, maxBounces, maxSteps = 240 * 4) {
     if ((hit || bucket) && !cooling) {
       bounces.push(pts.length - 1);
       cooling = 12; // one contact can last a few steps
-      if (bounces.length === maxBounces) tail = i + (maxBounces > 1 ? 30 : 1);
+      if (bounces.length === maxBounces) tail = i + tailSteps;
     }
     if (cooling) cooling--;
   }
@@ -461,10 +471,10 @@ function lastOrangeAhead(g, seconds = 0.45) {
 }
 
 // Ball against a thick line segment (bucket wedges).
-function collideSeg(ball, x1, y1, x2, y2, r) {
+function collideSeg(ball, x1, y1, x2, y2, r, grip, bounce) {
   const dx = x2 - x1, dy = y2 - y1;
   const t = Math.max(0, Math.min(1, ((ball.x - x1) * dx + (ball.y - y1) * dy) / (dx * dx + dy * dy)));
-  return collide(ball, x1 + t * dx, y1 + t * dy, r);
+  return collide(ball, x1 + t * dx, y1 + t * dy, r, true, false, false, grip, bounce);
 }
 
 // Advance the game by exactly STEP seconds (fixed step keeps physics identical everywhere).
@@ -496,7 +506,7 @@ function step(g) {
     // Clear the lit pegs it rests on; only nudge it if there were none to clear.
     if (ball.y > ball.lowestY + 2) { ball.lowestY = ball.y; ball.stall = 0; }
     else if (Math.hypot(ball.vx, ball.vy) < 40) ball.stall += STEP;
-    if (ball.stall > 1) {
+    if (ball.stall > STUCK_TIME) {
       const before = g.pegs.length;
       g.pegs = g.pegs.filter(p => !p.hit);
       if (g.pegs.length === before) { ball.vx += g.rng() < 0.5 ? 90 : -90; ball.vy = -60; }

@@ -22,7 +22,7 @@ function depth(g, b) {
     worst = Math.max(worst, inside ? G.BALL_R + Math.hypot(b.x - cx, b.y - cy) : into(cx, cy, r));
   }
   const bx = G.bucketX(g), half = G.bucketWidth(g) / 2;
-  for (const d of [-1, 1]) {
+  if (!g.fever) for (const d of [-1, 1]) { // in fever the bucket is gone: the ball falls past it into the holes
     const x1 = bx + d * half, y1 = G.BUCKET_Y, dx = d * G.RAMP_W, dy = G.RAMP_H;
     const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / (dx * dx + dy * dy)));
     worst = Math.max(worst, into(x1 + t * dx, y1 + t * dy, G.RAMP_R));
@@ -127,8 +127,8 @@ for (const a of [-1.2, -0.6, -0.1, 0.25, 0.7, 1.3]) {
     G.step(g);
     return -g.balls[0].vy / vy;
   };
-  assert(hit(500) > 0.6 && hit(500) < 0.75, `hard bounce kept ${hit(500).toFixed(2)}`);
-  assert(hit(1400) <= 620 / 1400 + 1e-9, `a long fall bounced back at ${(hit(1400) * 1400).toFixed(0)}`);
+  assert(hit(500) > 0.75 && hit(500) < 0.88, `hard bounce kept ${hit(500).toFixed(2)}`);
+  assert(hit(1400) <= G.MAX_BOUNCE_SPEED / 1400 + 1e-9, `a long fall bounced back at ${(hit(1400) * 1400).toFixed(0)}`);
   assert(hit(30) < 0.5, `soft touch bounced ${hit(30).toFixed(2)}`);
 }
 
@@ -249,6 +249,7 @@ for (const wide of [0, 3]) {
 }
 
 // Bounces get steadily livelier with impact speed: no cliff where a slightly harder hit bounces much higher.
+// (Steepest at SOFT_SPEED, where 5px/s more impact adds 5 * (2 * BOUNCE - SOFT_BOUNCE) = 6.7px/s.)
 {
   const out = vy => {
     const g = G.createGame('e', { name: '', power: 'multi', balls: 10, pegs: [{ x: 300, y: 300, type: 'blue' }] });
@@ -259,7 +260,7 @@ for (const wide of [0, 3]) {
   };
   for (let v = 10; v < 300; v += 5) {
     const a = out(v), b = out(v + 5);
-    assert(b >= a && b - a < 6, `bounce jumps from ${a.toFixed(1)} to ${b.toFixed(1)} at ${v}px/s`);
+    assert(b >= a && b - a < 7, `bounce jumps from ${a.toFixed(1)} to ${b.toFixed(1)} at ${v}px/s`);
   }
 }
 

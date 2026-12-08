@@ -174,7 +174,7 @@ const scenery = hiCanvas(W, H);
 
 let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
 // Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
-let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap(), bolts = [];
+let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap(), bolts = [], powerAt = -99;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // Side gauges ease toward the game's numbers instead of jumping: fever fill, ball column, count pops.
 let feverShown = 0, feverLit = [], ballStack = [], ballsLeaving = [], lastMult = 1, multPop = 0, lastCount = null, countPop = 0;
@@ -479,6 +479,7 @@ function handleEvents() {
       bolts.push({ pts, age: 0 });
       explode(e.tx, e.ty, 0.9);
     }
+    if (e.type === 'power') powerAt = clock; // lights the power's name on the medallion
     if (e.type === 'power' && g.power === 'gold') banner2('GOLDEN HOUR!', `×${GOLD} peg points`, '#ffd84a');
     if (e.type === 'power' && g.power === 'spring') banner2('BOING!', 'super bouncy pegs', '#7dffb0');
     if (e.type === 'power' && g.power === 'magnet') banner2('MAGNETISED!', 'pulled to orange', '#ff8a6a');
@@ -758,63 +759,105 @@ function drawFrame() {
   text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#ffe9f6');
 }
 
-// Power name on a ribbon curved over the top of the character medallion.
-function banner(str, x, y, r) {
-  const step = 9 / r, start = -((str.length - 1) / 2) * step;
-  ctx.lineCap = 'round';
-  for (const [color, width, dr] of [['#2a1204', 21, 0], ['#e0a732', 19, 0], ['#7a1660', 15, 0], ['#c0378f', 5, -4]]) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
+// The character medallion, centred on LAUNCHER: sunburst, a blue ring scored with circle lines,
+// the bubble, and the cannon mounted on the ring, orbiting the bubble as it aims.
+const RING_IN = 50, RING_OUT = 64;
+// The plain aim guide shows this many px of the shot; Wise Eye's runs to the first bounce and WISE_TAIL steps on.
+const AIM_REACH = 230, WISE_TAIL = 70;
+// Each character's ring hue (the lettering and circle lines take the same hue, lighter).
+const RING_HUE = { guide: 268, multi: 125, fire: 22, blast: 42, ghost: 168, wide: 212, gold: 50, zap: 192, spring: 322, magnet: 356 };
+const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
+// What the power has left to give: shots, balls or a loaded fireball (0 for the one-shot powers).
+function powerCharge() {
+  const p = g.power;
+  return p === 'guide' ? g.guide : p === 'wide' ? g.wide : p === 'ghost' ? g.ghosts : p === 'fire' ? +g.fire
+    : p === 'gold' ? +g.goldNow + g.gold : p === 'spring' ? g.spring + +g.balls.some(b => b.spring)
+    : p === 'magnet' ? g.magnet + +g.balls.some(b => b.magnet) : 0;
+}
+function drawLauncher() {
+  const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
+  for (let i = 0; i < 16; i++) { // sunburst petals behind the ring
+    const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 70, py = y + Math.sin(a) * 70;
+    oval(ctx, px, py + 2, 16, 9, '#0004', a);
+    oval(ctx, px, py, 16, 9, radial(ctx, px, py, 16, '#fff6c8', i % 2 ? '#ffb02e' : '#ffd84a', '#c96a08'), a);
+  }
+  disc(ctx, x, y + 4, RING_OUT + 4, '#0006');
+  disc(ctx, x, y, RING_OUT + 4, '#2a1204');
+  disc(ctx, x, y, RING_OUT + 3, gradient(ctx, x - RING_OUT, y - RING_OUT, x + RING_OUT, y + RING_OUT, '#fff8d6', '#e0a732', '#fff0a8', '#7a4a0e'));
+  const hue = RING_HUE[g.power] ?? 212;
+  disc(ctx, x, y, RING_OUT, hsl(hue, 80, 12));
+  disc(ctx, x, y, RING_OUT - 1, radial(ctx, x, y - 10, RING_OUT, hsl(hue, 95, 68), hsl(hue, 70, 50), hsl(hue, 78, 33), hsl(hue, 80, 18)));
+  ctx.lineWidth = 1.4; // the circle lines
+  for (const [r, c] of [[RING_IN + 3, hsl(hue, 100, 82, 0.55)], [RING_IN + 7.5, hsl(hue, 100, 88, 0.7)], [RING_IN + 11, hsl(hue, 100, 82, 0.45)]]) {
+    ctx.strokeStyle = c;
     ctx.beginPath();
-    ctx.arc(x, y, r + dr, -Math.PI / 2 + start, -Math.PI / 2 - start);
+    ctx.arc(x, y, r, 0, 7);
     ctx.stroke();
   }
+  oval(ctx, x - 12, y - RING_OUT + 7, 26, 4, '#ffffff40', -0.25); // shine on the ring
+  badge(x, y, 40);
+  ctx.save(); // the character lives inside the bubble
+  ctx.beginPath();
+  ctx.arc(x, y, 40, 0, 7);
+  ctx.clip();
+  drawCharacter(ctx, g.power, x, y + 5, 29, Math.sin(angle), clock);
+  ctx.restore();
+  badgeGlass(x, y, 40);
+
+  ctx.save(); // cannon: a brass clamp on the ring, a short tapered barrel, flared muzzle at MUZZLE
+  ctx.translate(x, y);
+  ctx.rotate(-angle);
+  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#3a2008', '#b8862c', '#fff4c8', '#f0c25a', '#8a5614', '#2a1606', ...extra);
+  const D = Math.PI / 2, s = 0.3;
+  path(ctx, brass(22), () => { ctx.arc(0, 0, RING_OUT + 3, D - s, D + s); ctx.arc(0, 0, RING_IN - 1, D + s * 1.25, D - s * 1.25, true); ctx.closePath(); });
+  ctx.strokeStyle = '#1b0f06'; ctx.lineWidth = 2; ctx.stroke();
+  for (const a of [D - s * 0.7, D + s * 0.7]) disc(ctx, Math.cos(a) * (RING_OUT - 4), Math.sin(a) * (RING_OUT - 4), 1.6, '#fff6d0');
+  const barrel = () => { ctx.moveTo(-14, RING_OUT); ctx.lineTo(14, RING_OUT); ctx.lineTo(11.5, 81); ctx.lineTo(-11.5, 81); ctx.closePath(); };
+  path(ctx, '#1b0f06', () => { ctx.moveTo(-16, RING_OUT - 1); ctx.lineTo(16, RING_OUT - 1); ctx.lineTo(13.3, 82); ctx.lineTo(-13.3, 82); ctx.closePath(); });
+  path(ctx, brass(14), barrel);
+  path(ctx, gradient(ctx, 0, RING_OUT, 0, 81, '#ffffff00', '#00000040'), barrel);
+  box(-13.5, 69, 27, 5, 2, brass(14), '#1b0f06', 1.5);
+  for (const rx of [-7, 0, 7]) disc(ctx, rx, 71.5, 1.1, '#fff6d0');
+  box(-17, MUZZLE - 9, 34, 10, 5, brass(17), '#1b0f06', 2);
+  oval(ctx, 0, MUZZLE + 0.5, 11, 3.4, '#0d0603');
+  oval(ctx, 0, MUZZLE - 0.3, 8.5, 2.3, g.fire ? '#ff7a1a' : '#2a1a10');
+  if (g.state === 'aim') { // breathing muzzle glow
+    ctx.globalCompositeOperation = 'lighter';
+    disc(ctx, 0, MUZZLE + 4, 11 + Math.sin(clock * 5) * 2.5, g.fire ? '#ff7a1a40' : '#ffd96a30');
+    disc(ctx, 0, MUZZLE + 3, 5, '#fff2b055');
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+  const charge = powerCharge(), lit = charge > 0 || clock - powerAt < 2.5;
+  ringName(CHARACTERS[g.power].power.toUpperCase(), x, y, RING_IN + 7, hue, lit);
+  if (charge > 0) { // what's left, in a little dial at the top of the bubble
+    disc(ctx, x, y - 31, 9.5, '#2a1204');
+    disc(ctx, x, y - 31, 8.5, gradient(ctx, x - 8, y - 39, x + 8, y - 23, '#fff8d6', '#e0a732', '#7a4a0e'));
+    disc(ctx, x, y - 31, 6.5, '#0a0418');
+    text(String(charge), x, y - 31, 10, hsl(hue, 100, 90));
+  }
+}
+
+// The power's name lettered round the top of the ring: dim when idle, lit and glowing while the
+// power is loaded or has just gone off.
+function ringName(str, x, y, r, hue, lit) {
+  const step = 8.4 / r, start = -((str.length - 1) / 2) * step, pulse = 0.75 + 0.25 * Math.sin(clock * 6);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = hsl(hue, 80, 10, 0.85); // a dark track for the letters to sit in
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.arc(x, y, r, -Math.PI / 2 + start - step * 0.6, -Math.PI / 2 - start + step * 0.6);
+  ctx.stroke();
+  if (lit) { ctx.shadowColor = hsl(hue, 100, 70); ctx.shadowBlur = 10 * pulse; }
   [...str].forEach((ch, i) => {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(start + i * step);
-    text(ch, 0, -r, 11, '#ffe9a0');
+    text(ch, 0, -r, 10, lit ? hsl(hue, 100, 80 + 14 * pulse) : hsl(hue, 45, 62, 0.85));
     ctx.restore();
   });
-}
-
-function drawLauncher() {
-  const x = FX + LAUNCHER.x, y = FY + LAUNCHER.y;
-  ctx.save(); // cannon: tapered brass barrel, two bands, flared muzzle; turns about LAUNCHER
-  ctx.translate(x, y);
-  ctx.rotate(-angle);
-  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#3a2008', '#b8862c', '#fff4c8', '#f0c25a', '#8a5614', '#2a1606', ...extra);
-  path(ctx, '#1b0f06', () => { ctx.moveTo(-17, -2); ctx.lineTo(17, -2); ctx.lineTo(13.5, 50); ctx.lineTo(-13.5, 50); ctx.closePath(); });
-  path(ctx, brass(15), () => { ctx.moveTo(-15, 0); ctx.lineTo(15, 0); ctx.lineTo(11.8, 49); ctx.lineTo(-11.8, 49); ctx.closePath(); });
-  path(ctx, gradient(ctx, 0, 0, 0, 49, '#ffffff00', '#ffffff00', '#00000040'), () => { ctx.moveTo(-15, 0); ctx.lineTo(15, 0); ctx.lineTo(11.8, 49); ctx.lineTo(-11.8, 49); ctx.closePath(); });
-  for (const [by, hw] of [[12, 16], [29, 14.5]]) {
-    box(-hw, by, hw * 2, 6, 2, brass(hw), '#1b0f06', 1.5);
-    for (const rx of [-hw * 0.55, 0, hw * 0.55]) disc(ctx, rx, by + 3, 1.1, '#fff6d0');
-  }
-  box(-18, 44, 36, 13, 6, brass(18), '#1b0f06', 2);
-  oval(ctx, 0, 56.5, 11.5, 3.6, '#0d0603');
-  oval(ctx, 0, 55.6, 9, 2.4, g.fire ? '#ff7a1a' : '#2a1a10');
-  if (g.state === 'aim') { // breathing muzzle glow
-    ctx.globalCompositeOperation = 'lighter';
-    disc(ctx, 0, 60, 11 + Math.sin(clock * 5) * 2.5, g.fire ? '#ff7a1a40' : '#ffd96a30');
-    disc(ctx, 0, 59, 5, '#fff2b055');
-    ctx.globalCompositeOperation = 'source-over';
-  }
   ctx.restore();
-  for (let i = 0; i < 16; i++) { // sunburst petals around the character
-    const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 52, py = 56 + Math.sin(a) * 52;
-    oval(ctx, px, py + 2, 16, 9, '#0004', a);
-    oval(ctx, px, py, 16, 9, radial(ctx, px, py, 16, '#fff6c8', i % 2 ? '#ffb02e' : '#ffd84a', '#c96a08'), a);
-  }
-  badge(x, 58, 40);
-  ctx.save(); // the character lives inside the bubble
-  ctx.beginPath();
-  ctx.arc(x, 58, 40, 0, 7);
-  ctx.clip();
-  drawCharacter(ctx, g.power, x, 63, 29, Math.sin(angle), clock);
-  ctx.restore();
-  badgeGlass(x, 58, 40);
-  banner(CHARACTERS[g.power].power.toUpperCase(), x, 58, 48);
 }
 
 function drawField() {
@@ -843,9 +886,13 @@ function drawField() {
   }
   if (g.fever) drawHoles(false);
 
-  if (g.state === 'aim') { // aim guide: to the first contact, or every bounce with Wise Eye
-    shownAngle = angle;
-    const wise = g.guide > 0, { pts, bounces } = predictPath(g, shownAngle, wise ? 3 : 1);
+  if (g.state === 'aim') { // aim guide: a short way along the shot (AIM_REACH), or with Wise Eye
+    shownAngle = angle;    // to the first bounce and a little past it
+    const wise = g.guide > 0, path = predictPath(g, shownAngle, 1, undefined, wise ? WISE_TAIL : 1);
+    let pts = path.pts;
+    if (!wise) for (let i = 1, run = 0; i < pts.length; i++)
+      if ((run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])) > AIM_REACH) { pts = pts.slice(0, i); break; }
+    const bounces = path.bounces.filter(i => i < pts.length);
     // Glowing dots evenly spaced by distance (so the path never cuts a corner), marching outward.
     const gap = wise ? 12 : 15;
     let along = 0, next = gap - (clock * 40) % gap;
