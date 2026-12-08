@@ -1,14 +1,39 @@
 Backgrounds (wwwroot/backgrounds/N.jpg)
 
 A level picks one of these at random from its seed. The page scales it to cover the
-800x600 board and dims it, so the pegs stay readable over anything.
+800x600 board, softens and tints it, so the pegs stay readable over anything.
 
-1.jpg - 6.jpg
+1.jpg - 8.jpg  (the Frutiger Aero set, since 2026-12-08)
+  Photos from Wikimedia Commons, each scaled and centre-cropped to 1067x600 and
+  re-encoded as JPEG; nothing else was changed. Licences as recorded on Commons:
+
+  1.jpg  "White Cumulus Clouds against Blue Sky with Sun Shining" - Lance Vanlewen, CC BY-SA 4.0
+         https://commons.wikimedia.org/wiki/File:White_Cumulus_Clouds_against_Blue_Sky_with_Sun_Shining.jpg
+  2.jpg  "Blue sky white clouds Ukraine" - Podaliriy55, CC BY-SA 4.0
+         https://commons.wikimedia.org/wiki/File:Blue_sky_white_clouds_Ukraine.jpg
+  3.jpg  "Grass With Rain Drops" - Carola Hornbach, CC0
+         https://commons.wikimedia.org/wiki/File:Grass_With_Rain_Drops_(258758785).jpeg
+  4.jpg  "Aurora borealis over Saana fell" - WikiLucas00, CC BY-SA 4.0
+         https://commons.wikimedia.org/wiki/File:Aurora_borealis_over_Saana_fell.jpg
+  5.jpg  "Lofoten, Norway" - Johannes Groll, CC0
+         https://commons.wikimedia.org/wiki/File:Lofoten,_Norway_(Unsplash).jpg
+  6.jpg  "Coral, Bacuit Bay, El Nido, Palawan, Philippines" - Vyacheslav Argenberg, CC BY 4.0
+         https://commons.wikimedia.org/wiki/File:Coral,_Bacuit_Bay,_El_Nido,_Palawan,_Philippines.jpg
+  7.jpg  "Aqua Spout" - JJ Harrison, CC BY-SA 3.0
+         https://commons.wikimedia.org/wiki/File:Aqua_Spout.jpg
+  8.jpg  "Collina verde del Valdarno superiore" - PROPOLI87, CC BY-SA 4.0
+         https://commons.wikimedia.org/wiki/File:Collina_verde_del_Valdarno_superiore.jpg
+
+  The cropped files are adaptations; the BY-SA ones are shared under the same licence.
+
+classic/  (the earlier set, no longer in the pool)
+
+  classic/1.jpg - 6.jpg
   Resized from "Hand Painted Nature Backgrounds Pack" by Heartpunch,
   https://heartpunchstudio.itch.io/hand-painted-nature-backgrounds-pack
   The pack's page says it may be used any way you like.
 
-7.jpg - 14.jpg
+  classic/7.jpg - 14.jpg
   Public-domain landscape paintings from Wikimedia Commons. Each was scaled and
   centre-cropped to 1067x600 (the size the first six are) and re-encoded as JPEG;
   nothing else was changed. All are in the public domain - the paintings are long out

@@ -1,0 +1,3 @@
+baloo2-latin.woff2 - Baloo 2 (variable, weights 400-800, Latin subset) by Ek Type.
+SIL Open Font License 1.1: https://openfontlicense.org
+Source: https://fonts.google.com/specimen/Baloo+2

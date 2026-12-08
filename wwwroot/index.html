@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#24103f">
+<meta name="theme-color" content="#2b9be0">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pegfall</title>
@@ -16,66 +16,80 @@
 <meta property="og:image" content="https://study.wyattlotz.com/icon-512.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face { font-family: "Baloo 2"; src: url(fonts/baloo2-latin.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
   body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 8px; color: #fff;
-         font: 500 16px "Fredoka", "Trebuchet MS", system-ui, sans-serif;
-         background: radial-gradient(ellipse at 50% -10%, #5a2a8a, #24103f 55%, #0b0518);
+         font: 600 16px "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+         /* Frutiger Aero sky: bright at the top, soft bubbles, a white swoosh, deep aqua below */
+         background:
+           radial-gradient(circle at 12% 22%, #ffffff40 0 38px, #ffffff00 40px),
+           radial-gradient(circle at 86% 14%, #ffffff30 0 60px, #ffffff00 62px),
+           radial-gradient(circle at 92% 70%, #ffffff22 0 26px, #ffffff00 28px),
+           radial-gradient(circle at 6% 82%, #ffffff26 0 48px, #ffffff00 50px),
+           radial-gradient(ellipse 140% 40% at 30% 108%, #9cf06a66, #9cf06a00 70%),
+           radial-gradient(ellipse 120% 70% at 50% -20%, #ffffff, #c6f1ff 30%, #4cb6ee 62%, #0b5fae 100%) fixed;
          display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; }
   nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-  button { font: 600 15px "Fredoka", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .03em;
-           padding: 9px 22px; border-radius: 99px; border: 2px solid #2a1204; text-shadow: 0 1px 0 #3a0a30, 0 2px 4px #0008;
-           background: linear-gradient(#ffffff55, #ffffff10 48%, #ffffff00 52%) padding-box, linear-gradient(#d24aa2, #9a2078 55%, #6a0f52) padding-box;
-           box-shadow: inset 0 0 0 1.5px #ffe08a, inset 0 0 0 3px #a8661a, inset 0 -3px 6px #3a0a3088, 0 4px 0 #2a1204, 0 8px 18px #000a;
+  /* Aqua gel buttons: a glassy blue pill with a hard white shine on its top half and a glow pooling at the bottom.
+     .go is the green gel, for the one main thing to do next. */
+  button { --gel: #5fd4ff, #1d92e0 55%, #0a5bb0; --rim: #0a3a6a;
+           font: 700 15.5px "Baloo 2", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .02em; line-height: 1.25;
+           padding: 8px 22px 7px; border-radius: 99px; border: 1.5px solid var(--rim); text-shadow: 0 1px 1px var(--rim), 0 0 6px #0a3a6a66;
+           background: linear-gradient(#ffffffd0, #ffffff50 46%, #ffffff00 50%) padding-box, linear-gradient(var(--gel)) padding-box;
+           box-shadow: inset 0 0 0 1.5px #ffffff90, inset 0 -5px 9px #9ff6ffaa, 0 3px 0 var(--rim), 0 8px 18px #0a3a6a55;
            transition: filter .15s, transform .12s, box-shadow .15s; }
-  button:hover { filter: brightness(1.1) saturate(1.1); transform: translateY(-1px);
-                 box-shadow: inset 0 0 0 1.5px #fff0b8, inset 0 0 0 3px #c8862a, inset 0 -3px 6px #3a0a3088, 0 5px 0 #2a1204, 0 10px 22px #000a, 0 0 18px #ffb43a55; }
-  button:active { transform: translateY(3px); box-shadow: inset 0 0 0 1.5px #ffe08a, inset 0 0 0 3px #a8661a, inset 0 2px 6px #0008, 0 1px 0 #2a1204, 0 3px 8px #0008; }
-  button:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
+  button.go, #daily { --gel: #b2f06a, #4cbb2c 55%, #217a14; --rim: #155a10; }
+  button:hover { filter: brightness(1.08) saturate(1.1); transform: translateY(-1px);
+                 box-shadow: inset 0 0 0 1.5px #ffffffc0, inset 0 -5px 10px #c8fbffcc, 0 4px 0 var(--rim), 0 10px 22px #0a3a6a66, 0 0 18px #aef4ff99; }
+  button:active { transform: translateY(3px); box-shadow: inset 0 0 0 1.5px #ffffff90, inset 0 2px 6px #0a3a6a88, 0 0 0 var(--rim), 0 3px 8px #0a3a6a55; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #1d92e0; }
   canvas { width: min(100%, 1100px, calc((100dvh - 26px - var(--nav, 50px)) * 1000 / 766)); aspect-ratio: 1000 / 766;
-           border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0008, 0 20px 60px #000c; }
-  dialog { color: #fff; text-align: center; border: 3px solid #2a1204; border-radius: 26px; padding: 18px 22px;
-           background: linear-gradient(#ffffff26, #ffffff00 40%), linear-gradient(160deg, #8a2470, #3a0a30);
-           box-shadow: inset 0 0 0 4px #f2c453, inset 0 0 0 6px #2a1204, 0 24px 60px #000c; max-width: 360px; }
-  dialog::backdrop { background: #0b0518b0; backdrop-filter: blur(3px); }
-  dialog h2 { margin: 4px; font-size: 32px; font-weight: 700; color: #ffe14d; text-shadow: 0 3px 0 #2a1204, 0 0 18px #ffb02e88; }
-  dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all;
-               background: #0006; box-shadow: inset 0 2px 6px #000a; padding: 10px; border-radius: 12px; font-size: 13px; }
+           border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0a3a6a88, 0 20px 50px #0a3a6a88, 0 0 40px #ffffff66; }
+  /* Dialogs are aqua glass panes in a chrome bezel, with a big sheen across the top. */
+  dialog { color: #fff; text-align: center; border: 1.5px solid #0a3a6a; border-radius: 26px; padding: 18px 22px;
+           background: radial-gradient(ellipse 120% 60% at 50% -18%, #ffffffb0, #ffffff00 62%), linear-gradient(170deg, #3cb4f0f2, #1478c8f2 55%, #0b4f9af2);
+           box-shadow: inset 0 0 0 3px #f2fbff, inset 0 0 0 5px #8aa4b8, inset 0 0 0 6.5px #0a3a6a, inset 0 0 30px #9ff6ff55, 0 24px 60px #0a3a6a99, 0 0 50px #ffffff66;
+           max-width: 360px; text-shadow: 0 1px 2px #0a3a6a99; }
+  dialog::backdrop { background: #0b4f9a66; backdrop-filter: blur(6px) saturate(1.2); }
+  dialog h2 { margin: 4px; font-size: 32px; font-weight: 800; color: #fff; text-shadow: 0 2px 0 #0a3a6a, 0 0 18px #9ff6ffcc; }
+  dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all; text-shadow: none;
+               background: #ffffffe0; color: #0a3a6a; box-shadow: inset 0 2px 6px #0a3a6a66; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
-  /* Results: a gold-framed menu with big lettered headings */
+  /* Results: an aqua glass card with big glossy lettering */
   #end { max-width: 400px; width: min(400px, calc(100vw - 24px)); padding: 22px 24px 18px; overflow-x: hidden;
-         background: radial-gradient(ellipse at 50% 0%, #ffffff30, #ffffff00 55%), repeating-conic-gradient(from 0deg at 50% 18%, #ffffff0a 0 10deg, #ffffff00 10deg 20deg), linear-gradient(170deg, #3b1a7a, #1a0a3a 70%);
-         box-shadow: inset 0 0 0 4px #f2c453, inset 0 0 0 7px #7a4a0e, inset 0 0 0 9px #2a1204, inset 0 0 40px #000a, 0 0 0 2px #2a1204, 0 24px 70px #000e, 0 0 60px #ffb02e44; }
+         background: radial-gradient(ellipse 120% 50% at 50% -12%, #ffffffc0, #ffffff00 60%), repeating-conic-gradient(from 0deg at 50% 18%, #ffffff14 0 10deg, #ffffff00 10deg 20deg),
+                     radial-gradient(ellipse 120% 40% at 50% 112%, #9cf06a88, #9cf06a00 70%), linear-gradient(170deg, #4cc0f4, #1478c8 55%, #0b4f9a);
+         box-shadow: inset 0 0 0 3px #f2fbff, inset 0 0 0 6px #8aa4b8, inset 0 0 0 7.5px #0a3a6a, inset 0 0 40px #9ff6ff66, 0 24px 70px #0a3a6aaa, 0 0 60px #ffffff88; }
   #end[open] { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
   #end[open]::backdrop { animation: fade .4s; }
   @keyframes pop { from { transform: scale(.6) rotate(-3deg); opacity: 0; } }
   @keyframes fade { from { opacity: 0; } }
   #endTitle { font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .02em; transform: rotate(-2deg);
-              background: linear-gradient(#fffbe6, #ffe14d 45%, #f29a1f 55%, #c85a0e); -webkit-background-clip: text; background-clip: text; color: transparent;
-              -webkit-text-stroke: 1.5px #2a1204; filter: drop-shadow(0 3px 0 #2a1204) drop-shadow(0 0 14px #ffb02e99); }
-  #end.lost #endTitle { background-image: linear-gradient(#e8f4ff, #8fc4ff 50%, #3a6ad0); filter: drop-shadow(0 3px 0 #0b1236) drop-shadow(0 0 12px #5aa0ff88); }
+              background: linear-gradient(#ffffff, #e8fdff 45%, #7fe0ff 55%, #2ba6e8); -webkit-background-clip: text; background-clip: text; color: transparent;
+              -webkit-text-stroke: 1.5px #0a3a6a; filter: drop-shadow(0 3px 0 #0a3a6a) drop-shadow(0 0 14px #ffffffcc); text-shadow: none; }
+  #end.lost #endTitle { background-image: linear-gradient(#ffffff, #dfe8ef 50%, #8aa4b8); filter: drop-shadow(0 3px 0 #33475a) drop-shadow(0 0 12px #ffffff99); }
   #end #rank { display: inline-block; padding: 4px 26px; margin: 2px 0; border-radius: 6px; font-size: 18px;
-               background: linear-gradient(#d24aa2, #7a1660); box-shadow: inset 0 0 0 2px #ffe08a, 0 3px 0 #2a1204;
+               background: linear-gradient(#ffffff90, #ffffff20 48%, #ffffff00 52%), linear-gradient(#b2f06a, #4cbb2c 55%, #217a14); box-shadow: inset 0 0 0 1.5px #ffffffa0, 0 3px 0 #155a10;
                clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%); }
   #end #rank:empty { display: none; }
   #total { font-size: 46px; font-weight: 700; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums;
-           text-shadow: 0 3px 0 #2a1204, 0 0 20px #8fd0ff99; }
-  #end #breakdown { background: #0005; border-radius: 14px; padding: 6px; box-shadow: inset 0 2px 8px #000a, 0 1px 0 #ffffff22; }
-  #end details { font-size: 13px; color: #ffe9a0; margin: 6px 0; cursor: pointer; }
-  #end p { margin: 6px 0 10px; font-size: 14px; color: #ffe9a0; }
+           text-shadow: 0 3px 0 #0a3a6a, 0 0 20px #ffffffcc; }
+  #end #breakdown { background: #0a3a6a55; border-radius: 14px; padding: 6px; box-shadow: inset 0 2px 8px #0a3a6a99, 0 1px 0 #ffffff55; }
+  #end details { font-size: 13px; color: #e0f8ff; margin: 6px 0; cursor: pointer; }
+  #end p { margin: 6px 0 10px; font-size: 14px; color: #e0f8ff; }
   #end .primary { display: block; width: 80%; margin: 4px auto 10px; padding: 13px 22px; font-size: 21px; }
-  #end .minor button { padding: 6px 14px; font-size: 13px; background: linear-gradient(#ffffff30, #ffffff08) padding-box, linear-gradient(#4a3a7a, #2a1a52) padding-box;
-                       box-shadow: inset 0 0 0 1.5px #b8a0e8, 0 3px 0 #2a1204, 0 6px 12px #0008; }
-  #rank { font-size: 22px; font-weight: 700; letter-spacing: .08em; color: #fff8e0; text-shadow: 0 2px 0 #2a1204, 0 0 14px #ffb02e99; }
+  #end .minor button { padding: 5px 14px 4px; font-size: 13.5px; --gel: #f4fbff, #c4d8e6 55%, #8aa4b8; --rim: #33475a; color: #0a3a6a; text-shadow: 0 1px 0 #ffffff; }
+  #rank { font-size: 22px; font-weight: 800; letter-spacing: .08em; color: #fff; text-shadow: 0 2px 0 #155a10, 0 0 10px #eaffd0; }
   #breakdown { margin: 6px auto 8px; font-size: 14px; }
-  #breakdown li:last-child { color: #ffe14d; font-weight: 700; }
-  dialog h3 { margin: 10px 0 4px; font-size: 16px; color: #ffe9a0; }
+  #breakdown li:last-child { color: #d8ff9a; font-weight: 800; }
+  dialog h3 { margin: 10px 0 4px; font-size: 16px; color: #e0f8ff; }
   dialog ol, dialog ul { list-style: none; margin: 0; padding: 0; text-align: left; min-width: 280px; }
   dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; border-radius: 8px; }
-  dialog li:nth-child(odd) { background: #0003; }
-  dialog li.me { color: #ffe14d; }
-  dialog input { font: inherit; padding: 6px 12px; border-radius: 99px; border: 2px solid #2a1204; width: 150px; }
+  dialog li:nth-child(odd) { background: #0a3a6a40; }
+  dialog li.me { color: #d8ff9a; }
+  dialog input { font: inherit; padding: 6px 12px; border-radius: 99px; border: 1.5px solid #0a3a6a; width: 150px; color: #0a3a6a;
+                 background: linear-gradient(#e8f6ff, #fff); box-shadow: inset 0 2px 4px #0a3a6a55; }
   dialog li button { padding: 2px 12px; font-size: 13px; margin: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
@@ -91,14 +105,14 @@
     canvas { width: 100vw; border-radius: 0; }
     nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: calc(100vw - 24px); }
     nav button { padding: 12px 8px; font-size: 15px; }
-    #turn { display: block; color: #ffe9a0; font-size: 14px; opacity: .85; text-align: center; }
+    #turn { display: block; color: #0a3a6a; font-size: 14px; opacity: .85; text-align: center; }
   }
   /* Phones on their side: the board takes the whole screen, buttons tuck into a menu. */
   @media (orientation: landscape) and (max-height: 560px) {
     body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); justify-content: center; }
     canvas { width: min(100vw, calc(100dvh * 1000 / 766)); border-radius: 0; box-shadow: none; }
     #menuBtn { display: block; position: absolute; left: 8px; top: 8px; padding: 6px 12px; font-size: 18px; line-height: 1; z-index: 2; }
-    nav { display: none; position: fixed; inset: 0; z-index: 3; background: #0b0518d8; backdrop-filter: blur(3px);
+    nav { display: none; position: fixed; inset: 0; z-index: 3; background: #0b4f9ad0; backdrop-filter: blur(8px);
           align-content: center; justify-content: center; grid-template-columns: repeat(3, minmax(150px, auto)); gap: 12px; }
     nav.open { display: grid; }
   }
@@ -132,7 +146,7 @@
   <ul id="breakdown"></ul>
   <details><summary>Share text</summary><pre id="shareBox"></pre></details>
   <p id="best"></p>
-  <button id="next" class="primary">Random level</button>
+  <button id="next" class="primary go">Random level</button>
   <div class="minor"><button id="again">Replay this level</button> <button id="share">Share score</button></div>
 </dialog>
 
@@ -247,9 +261,10 @@ const api = async (path, body) => {
 };
 const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 
-// Drawn scenery shows at once; backgrounds/1.jpg to 14.jpg replace it when present.
-// (1-6 are the Heartpunch pack, 7-14 public-domain landscape paintings; backgrounds/CREDITS.txt.)
-const BACKGROUND_COUNT = 14;
+// Drawn scenery shows at once; backgrounds/1.jpg to 8.jpg replace it when present: openly licensed
+// sky, water and aurora photos for the Frutiger Aero look (sources in backgrounds/CREDITS.txt; the
+// earlier painting set is kept in backgrounds/classic/).
+const BACKGROUND_COUNT = 8;
 let sceneryFor = '';
 function loadScenery() {
   const id = sceneryFor = `art-${mode}${seed}`, c = scaled2d(scenery), rng = makeRng(id);
@@ -258,8 +273,11 @@ function loadScenery() {
   img.onload = () => {
     if (sceneryFor !== id) return; // a newer level started while loading
     const scale = Math.max(W / img.width, H / img.height); // cover, centred
+    // Soft focus and a deep-teal wash: the photo reads as depth behind the board and the pegs stay crisp.
+    c.filter = 'blur(1.6px) saturate(1.15)';
     c.drawImage(img, (W - img.width * scale) / 2, (H - img.height * scale) / 2, img.width * scale, img.height * scale);
-    c.fillStyle = '#00002040'; // dim so pegs stand out
+    c.filter = 'none';
+    c.fillStyle = '#04284c2e';
     c.fillRect(0, 0, W, H);
   };
   img.src = `backgrounds/${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`;
@@ -508,14 +526,14 @@ function handleEvents() {
   if (hitsNow.length) playHits(hitsNow);
 }
 
-const FONT = '"Fredoka", "Trebuchet MS", system-ui, sans-serif';
+const FONT = '"Baloo 2", "Trebuchet MS", system-ui, sans-serif';
 function text(str, x, y, size, color = '#fff', align = 'center') {
-  ctx.font = `600 ${size}px ${FONT}`;
+  ctx.font = `${size >= 15 ? 800 : 700} ${size}px ${FONT}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, size / 5);
-  ctx.strokeStyle = '#1b1240';
+  ctx.strokeStyle = '#08305a';
   ctx.strokeText(str, x, y + Math.max(1.5, size / 12)); // extruded drop
   ctx.strokeText(str, x, y);
   ctx.fillStyle = color;
@@ -533,13 +551,17 @@ function box(x, y, w, h, r, fill, edge, line = 3) {
   ctx.stroke();
 }
 
-const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, '#fff8d6', '#f2c453', '#a8701c', '#ffe9a0', '#7a4a0e');
+// Polished chrome with a cool aqua cast: bright top, dark mid band, a second light pick-up low down.
+const CHROME = ['#ffffff', '#dbeaf4', '#7d97ab', '#eaf6ff', '#4f6b80'];
+const INK = '#0a3358'; // the dark bed every rim and outline sits in
+const brass = (y0, y1) => gradient(ctx, 0, y0, 0, y1, ...CHROME);
+const chromeDisc = (x, y, r) => gradient(ctx, x - r, y - r, x + r, y + r, '#ffffff', '#9fb6c8', '#f2faff', '#56718a');
 
-// Polished gold trim: dark bed, metal band, specular line.
+// Polished chrome trim: dark bed, metal band, specular line.
 function goldRim(x, y, w, h, r, line) {
-  box(x, y, w, h, r, 'transparent', '#2a1204', line + 3);
+  box(x, y, w, h, r, 'transparent', INK, line + 3);
   box(x, y, w, h, r, 'transparent', brass(y - line, y + h + line), line);
-  box(x, y - line * 0.25, w, h, r, 'transparent', '#fff6d055', 1);
+  box(x, y - line * 0.25, w, h, r, 'transparent', '#ffffff80', 1);
 }
 
 function gloss(x, y, w, h, r) {
@@ -548,17 +570,17 @@ function gloss(x, y, w, h, r) {
 
 function badge(x, y, r) {
   disc(ctx, x, y + 4, r + 10, '#0006');
-  disc(ctx, x, y, r + 10, '#2a1204');
-  disc(ctx, x, y, r + 9, gradient(ctx, x - r, y - r, x + r, y + r, '#fff8d6', '#e0a732', '#fff0a8', '#7a4a0e'));
-  disc(ctx, x, y, r + 3, gradient(ctx, x, y - r, x, y + r, '#7a4a0e', '#ffe9a0')); // inner bevel
-  disc(ctx, x, y, r + 1, '#120626');
-  disc(ctx, x, y, r, radial(ctx, x, y, r, '#8fd0ff', '#2f55c8', '#0c1240'));
+  disc(ctx, x, y, r + 10, INK);
+  disc(ctx, x, y, r + 9, chromeDisc(x, y, r));
+  disc(ctx, x, y, r + 3, gradient(ctx, x, y - r, x, y + r, '#56718a', '#f2faff')); // inner bevel
+  disc(ctx, x, y, r + 1, '#04203f');
+  disc(ctx, x, y, r, radial(ctx, x, y - r * 0.3, r * 1.1, '#e8fbff', '#7fd6ff', '#2a8ad8', '#0b4f9a'));
 }
 // The bubble's glass, drawn over whatever sits inside it: a shadowed rim and a curved shine.
 function badgeGlass(x, y, r) {
   const rim = ctx.createRadialGradient(x, y, r * 0.72, x, y, r);
-  rim.addColorStop(0, '#0c124000');
-  rim.addColorStop(1, '#0c1240b0');
+  rim.addColorStop(0, '#04203f00');
+  rim.addColorStop(1, '#04203f99');
   disc(ctx, x, y, r, rim);
   oval(ctx, x - r * 0.15, y - r * 0.58, r * 0.6, r * 0.25, gradient(ctx, 0, y - r * 0.8, 0, y - r * 0.33, '#ffffffa0', '#ffffff08'), -0.2);
   disc(ctx, x + r * 0.55, y + r * 0.5, r * 0.07, '#ffffff70');
@@ -566,11 +588,11 @@ function badgeGlass(x, y, r) {
 
 // Glass tube with gold caps, for the ball stack and fever meter.
 function tube(x) {
-  box(x - 24, 196, 48, 450, 23, brass(196, 646), '#2a1204', 2);
-  box(x - 18, 205, 36, 432, 16, '#0a0418');
-  box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#05020d', '#2a1d52', '#3b2a68', '#05020d'));
+  box(x - 24, 196, 48, 450, 23, gradient(ctx, x - 24, 0, x + 24, 0, ...CHROME), INK, 2);
+  box(x - 18, 205, 36, 432, 16, '#021428');
+  box(x - 17, 206, 34, 430, 15, gradient(ctx, x - 17, 0, x + 17, 0, '#021428', '#0d4378', '#18609e', '#021428'));
   for (const y of [192, 632]) {
-    box(x - 28, y, 56, 18, 7, brass(y, y + 18), '#2a1204', 2);
+    box(x - 28, y, 56, 18, 7, brass(y, y + 18), INK, 2);
     box(x - 24, y + 3, 48, 4, 2, '#ffffff50');
   }
 }
@@ -582,17 +604,19 @@ const shine = x => {
 
 function rivet(x, y) {
   disc(ctx, x + 0.5, y + 1.5, 5, '#0006');
-  disc(ctx, x, y, 5, '#2a1204');
-  disc(ctx, x, y, 4, radial(ctx, x, y, 4, '#ffffff', '#ffd76a', '#7a4a0e'));
+  disc(ctx, x, y, 5, INK);
+  disc(ctx, x, y, 4, radial(ctx, x - 1, y - 1, 4.5, '#ffffff', '#c8dbe8', '#4f6b80'));
 }
 
 function gem(x, y, r, hue) {
-  for (const a of [-0.6, 0.6, Math.PI / 2]) // gold leaves
-    oval(ctx, x + Math.cos(a + Math.PI / 2) * r * 1.3, y + Math.sin(a + Math.PI / 2) * r * 1.3, r * 0.95, r * 0.4,
-      gradient(ctx, x, y, x, y + r * 2, '#fff0a8', '#a8701c'), a + Math.PI / 2);
+  for (const a of [-0.6, 0.6, Math.PI / 2]) { // fresh green leaves, each with a glossy midrib
+    const lx = x + Math.cos(a + Math.PI / 2) * r * 1.3, ly = y + Math.sin(a + Math.PI / 2) * r * 1.3;
+    oval(ctx, lx, ly, r * 0.95, r * 0.42, gradient(ctx, x, y, x, y + r * 2, '#d8ff9a', '#5cc23a', '#1f7a1a'), a + Math.PI / 2);
+    oval(ctx, lx, ly, r * 0.6, r * 0.08, '#ffffff70', a + Math.PI / 2);
+  }
   disc(ctx, x, y + 2, r + 4, '#0006');
-  disc(ctx, x, y, r + 4, '#2a1204');
-  disc(ctx, x, y, r + 3, gradient(ctx, x - r, y - r, x + r, y + r, '#fff8d6', '#c98a24', '#fff0a8', '#7a4a0e'));
+  disc(ctx, x, y, r + 4, INK);
+  disc(ctx, x, y, r + 3, chromeDisc(x, y, r));
   disc(ctx, x, y, r, radial(ctx, x, y, r, `hsl(${hue} 100% 92%)`, `hsl(${hue} 85% 55%)`, `hsl(${hue} 90% 18%)`));
   oval(ctx, x - r * 0.3, y - r * 0.4, r * 0.4, r * 0.22, '#ffffffcc', -0.5);
 }
@@ -602,18 +626,23 @@ const frameArt = hiCanvas(VW, CH);
 function paintFrame() {
   const main = ctx;
   ctx = scaled2d(frameArt);
-  // lacquered wood
-  box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.4, CH, '#8a2470', '#521043', '#74195e', '#3a0a30'));
+  // aqua glass: sky-bright at the top, deepening to ocean blue, lit by soft out-of-focus bubbles
+  box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.25, CH, '#8fe2ff', '#2ea4e6', '#1272c2', '#0a4f94'));
   ctx.save();
   ctx.clip();
-  for (let i = 0; i < 170; i++) {
-    const y = Math.random() * CH, amp = 2 + Math.random() * 6, f = 0.004 + Math.random() * 0.01, ph = Math.random() * 7;
-    ctx.strokeStyle = i % 3 ? '#00000018' : '#ffb0e00c';
-    ctx.lineWidth = 0.6 + Math.random() * 2;
-    ctx.beginPath();
-    for (let x = 0; x <= VW; x += 20) ctx.lineTo(x, y + Math.sin(x * f + ph) * amp);
-    ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.filter = 'blur(6px)';
+  for (let i = 0; i < 26; i++) { // bokeh: soft discs, each with a brighter rim
+    const bx = Math.random() * VW, by = Math.random() * CH, br = 8 + Math.random() * 36, a = 0.05 + Math.random() * 0.08;
+    disc(ctx, bx, by, br, `rgba(220,250,255,${a})`);
+    ctx.strokeStyle = `rgba(255,255,255,${a * 1.6})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(bx, by, br, 0, 7); ctx.stroke();
   }
+  ctx.filter = 'blur(18px)';
+  ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 40; // a broad soft swoosh of light across the cabinet
+  ctx.beginPath(); ctx.moveTo(-60, CH * 0.82); ctx.bezierCurveTo(VW * 0.3, CH * 0.55, VW * 0.65, CH * 1.05, VW + 60, CH * 0.62); ctx.stroke();
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
   gloss(0, 0, VW, CH * 0.6, 22);
   goldRim(5, 5, VW - 10, CH - 10, 18, 4);
@@ -621,25 +650,25 @@ function paintFrame() {
   ctx.translate(0, TOP);
 
   for (const x of [8, VW - 92]) { // recessed side panels
-    box(x, 96, 84, VH - 130, 30, gradient(ctx, 0, 96, 0, VH, '#1a0418cc', '#2e0a28cc'));
-    box(x + 2, 98, 80, VH - 134, 28, 'transparent', '#0007', 4);
+    box(x, 96, 84, VH - 130, 30, gradient(ctx, 0, 96, 0, VH, '#063a6acc', '#04284ccc'));
+    box(x + 2, 98, 80, VH - 134, 28, 'transparent', '#02142899', 4);
     goldRim(x, 96, 84, VH - 130, 30, 2);
   }
-  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#b03a90', '#6a1456', '#3a0a30')); // header
+  box(14, 8, VW - 28, 84, 30, gradient(ctx, 0, 8, 0, 92, '#9ff0ff', '#35b2ec', '#0f6cbc', '#0a4f94')); // header: a glossy aqua bar
   gloss(14, 8, VW - 28, 84, 26);
   goldRim(14, 8, VW - 28, 84, 30, 3);
 
-  // gold surround for the play field
+  // chrome surround for the play field
   box(FX - 17, FY - 17, W + 34, H + 34, 22, '#0008');
   goldRim(FX - 10, FY - 10, W + 20, H + 20, 14, 10);
-  box(FX - 3, FY - 3, W + 6, H + 6, 6, '#12051a');
+  box(FX - 3, FY - 3, W + 6, H + 6, 6, '#021428');
   for (let x = FX + 40; x < FX + W; x += 80) { rivet(x, FY - 10); rivet(x, FY + H + 10); }
   for (let y = FY + 40; y < FY + H; y += 80) { rivet(FX - 10, y); rivet(FX + W + 10, y); }
-  for (const [x, y, hue] of [[34, 34, 330], [VW - 34, 34, 330], [322, 54, 190], [678, 54, 190], [34, VH - 28, 45], [VW - 34, VH - 28, 45]])
+  for (const [x, y, hue] of [[34, 34, 190], [VW - 34, 34, 190], [322, 54, 120], [678, 54, 120], [34, VH - 28, 175], [VW - 34, VH - 28, 175]])
     gem(x, y, 9, hue);
 
-  for (const x of [110, 710]) { // score plates: dark glass in gold
-    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#0a1238', '#1c3c96', '#2a58c8'));
+  for (const x of [110, 710]) { // score plates: deep blue glass in chrome
+    box(x, 28, 180, 54, 27, gradient(ctx, 0, 28, 0, 82, '#03205a', '#0d4fc0', '#1f7ae8'));
     box(x + 2, 30, 176, 50, 25, 'transparent', '#0008', 4);
     gloss(x, 28, 180, 54, 22);
     goldRim(x, 28, 180, 54, 27, 3);
@@ -674,27 +703,29 @@ const fieldShade = hiCanvas(W, H);
 }
 
 const goldText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#fffbe0', '#ffe14d', '#ff9f1a');
+// The HUD's numbers: glassy aqua, white at the top like the reference plates.
+const aquaText = (y, size) => gradient(ctx, 0, y - size / 2, 0, y + size / 2, '#ffffff', '#c8f8ff', '#5fd8ff');
 
 // Title strip above the cabinet's header (unshifted coordinates).
 function drawStrip() {
   ctx.clearRect(0, 0, VW, CH);
   ctx.drawImage(frameArt, 0, 0, VW, CH);
   const who = CHARACTERS[g.power];
-  text(title(), 200, 21, 16, '#ffe9f6');
-  text(`${who.name} · ${who.power}`, 800, 21, 16, '#ffe9f6');
+  text(title(), 200, 21, 16, '#ffffff');
+  text(`${who.name} · ${who.power}`, 800, 21, 16, '#ffffff');
 }
 
 function drawFrame() {
   for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, `BEST · ${db.current}`.toUpperCase(), best, 0]]) {
-    text(label, x + 24, 44, 13, '#9fd0ff', 'left');
+    text(label, x + 24, 44, 13, '#bff4ff', 'left');
     const size = 24 * (1 + 0.18 * pop);
     if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, 63, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
-    text(value.toLocaleString(), x + 158, 63, size, goldText(63, size), 'right');
+    text(value.toLocaleString(), x + 158, 63, size, aquaText(63, size), 'right');
   }
   const who = CHARACTERS[g.power];
 
   // left: balls remaining
-  text('BALLS', 46, 112, 14, '#ffe9a0');
+  text('BALLS', 46, 112, 14, '#e6fbff');
   text(g.ballsLeft, 46, 158, 30 * (1 + 0.35 * countPop), '#8dff6a');
   if (ballStack.length) for (const side of [-1, 1]) { // light bars that rise and fall with the stack
     const bx = 46 + side * 13.5, top = barTop - 6, bottom = 634, pulse = 0.8 + 0.2 * Math.sin(clock * 4 + side);
@@ -714,9 +745,9 @@ function drawFrame() {
 
   // right: fever meter fills as oranges are cleared
   const x = VW - 46;
-  text('FEVER', x, 112, 14, '#ffe9a0');
+  text('FEVER', x, 112, 14, '#e6fbff');
   const ms = 24 * (1 + 0.5 * multPop);
-  text(`×${multiplier(g)}`, x, 158, ms, goldText(158, ms));
+  text(`×${multiplier(g)}`, x, 158, ms, aquaText(158, ms));
   for (let i = 0; i < 25; i++) { // each segment fills from its bottom as the meter rises through it
     const fill = Math.max(0, Math.min(1, feverShown * 25 - i));
     if (fill <= 0) continue;
@@ -744,7 +775,7 @@ function drawFrame() {
     ctx.globalCompositeOperation = 'source-over';
   }
   for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']]) {
-    box(x - 17, 638 - at * 415, 34, 2, 1, '#ffe9a088');
+    box(x - 17, 638 - at * 415, 34, 2, 1, '#d8f6ff88');
     text(label, x, 631 - at * 415, 14);
   }
   shine(x);
@@ -756,7 +787,7 @@ function drawFrame() {
     g.magnet && 'Orange Magnet ready'].filter(Boolean).join(' · ');
   const n = x => x.toLocaleString();
   const shot = g.state === 'flying' && g.shotHits ? `${g.fever ? 'Fever  ' : ''}${n(g.seg.points)} × ${g.seg.hits} = ${n(g.seg.points * g.seg.hits + g.seg.style)}` : '';
-  text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#ffe9f6');
+  text(shot || effects || `${g.name}  ·  Green pegs: ${who.blurb}`, VW / 2, VH - 11, 14, shot ? '#ffe14d' : '#eafcff');
 }
 
 // The character medallion, centred on LAUNCHER: sunburst, a blue ring scored with circle lines,
@@ -779,11 +810,12 @@ function drawLauncher() {
   for (let i = 0; i < 16; i++) { // sunburst petals behind the ring
     const a = (i / 16) * Math.PI * 2 + clock * 0.15, px = x + Math.cos(a) * 70, py = y + Math.sin(a) * 70;
     oval(ctx, px, py + 2, 16, 9, '#0004', a);
-    oval(ctx, px, py, 16, 9, radial(ctx, px, py, 16, '#fff6c8', i % 2 ? '#ffb02e' : '#ffd84a', '#c96a08'), a);
+    oval(ctx, px, py, 16, 9, radial(ctx, px - 3, py - 3, 17, '#ffffff', i % 2 ? '#7fe3ff' : '#a6f07a', i % 2 ? '#1478c8' : '#2f8f22'), a);
+    oval(ctx, px - Math.cos(a) * 3, py - Math.sin(a) * 3 - 2, 8, 2.6, '#ffffffb0', a); // glass glint
   }
   disc(ctx, x, y + 4, RING_OUT + 4, '#0006');
-  disc(ctx, x, y, RING_OUT + 4, '#2a1204');
-  disc(ctx, x, y, RING_OUT + 3, gradient(ctx, x - RING_OUT, y - RING_OUT, x + RING_OUT, y + RING_OUT, '#fff8d6', '#e0a732', '#fff0a8', '#7a4a0e'));
+  disc(ctx, x, y, RING_OUT + 4, INK);
+  disc(ctx, x, y, RING_OUT + 3, chromeDisc(x, y, RING_OUT));
   const hue = RING_HUE[g.power] ?? 212;
   disc(ctx, x, y, RING_OUT, hsl(hue, 80, 12));
   disc(ctx, x, y, RING_OUT - 1, radial(ctx, x, y - 10, RING_OUT, hsl(hue, 95, 68), hsl(hue, 70, 50), hsl(hue, 78, 33), hsl(hue, 80, 18)));
@@ -804,21 +836,21 @@ function drawLauncher() {
   ctx.restore();
   badgeGlass(x, y, 40);
 
-  ctx.save(); // cannon: a brass clamp on the ring, a short tapered barrel, flared muzzle at MUZZLE
+  ctx.save(); // cannon: a chrome clamp on the ring, a short tapered barrel, flared muzzle at MUZZLE
   ctx.translate(x, y);
   ctx.rotate(-angle);
-  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#3a2008', '#b8862c', '#fff4c8', '#f0c25a', '#8a5614', '#2a1606', ...extra);
+  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#2a4258', '#8aa4b8', '#ffffff', '#d4e6f2', '#5f7a90', '#1c3044', ...extra);
   const D = Math.PI / 2, s = 0.3;
   path(ctx, brass(22), () => { ctx.arc(0, 0, RING_OUT + 3, D - s, D + s); ctx.arc(0, 0, RING_IN - 1, D + s * 1.25, D - s * 1.25, true); ctx.closePath(); });
-  ctx.strokeStyle = '#1b0f06'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
   for (const a of [D - s * 0.7, D + s * 0.7]) disc(ctx, Math.cos(a) * (RING_OUT - 4), Math.sin(a) * (RING_OUT - 4), 1.6, '#fff6d0');
   const barrel = () => { ctx.moveTo(-14, RING_OUT); ctx.lineTo(14, RING_OUT); ctx.lineTo(11.5, 81); ctx.lineTo(-11.5, 81); ctx.closePath(); };
-  path(ctx, '#1b0f06', () => { ctx.moveTo(-16, RING_OUT - 1); ctx.lineTo(16, RING_OUT - 1); ctx.lineTo(13.3, 82); ctx.lineTo(-13.3, 82); ctx.closePath(); });
+  path(ctx, INK, () => { ctx.moveTo(-16, RING_OUT - 1); ctx.lineTo(16, RING_OUT - 1); ctx.lineTo(13.3, 82); ctx.lineTo(-13.3, 82); ctx.closePath(); });
   path(ctx, brass(14), barrel);
   path(ctx, gradient(ctx, 0, RING_OUT, 0, 81, '#ffffff00', '#00000040'), barrel);
-  box(-13.5, 69, 27, 5, 2, brass(14), '#1b0f06', 1.5);
+  box(-13.5, 69, 27, 5, 2, brass(14), INK, 1.5);
   for (const rx of [-7, 0, 7]) disc(ctx, rx, 71.5, 1.1, '#fff6d0');
-  box(-17, MUZZLE - 9, 34, 10, 5, brass(17), '#1b0f06', 2);
+  box(-17, MUZZLE - 9, 34, 10, 5, brass(17), INK, 2);
   oval(ctx, 0, MUZZLE + 0.5, 11, 3.4, '#0d0603');
   oval(ctx, 0, MUZZLE - 0.3, 8.5, 2.3, g.fire ? '#ff7a1a' : '#2a1a10');
   if (g.state === 'aim') { // breathing muzzle glow
@@ -831,8 +863,8 @@ function drawLauncher() {
   const charge = powerCharge(), lit = charge > 0 || clock - powerAt < 2.5;
   ringName(CHARACTERS[g.power].power.toUpperCase(), x, y, RING_IN + 7, hue, lit);
   if (charge > 0) { // what's left, in a little dial at the top of the bubble
-    disc(ctx, x, y - 31, 9.5, '#2a1204');
-    disc(ctx, x, y - 31, 8.5, gradient(ctx, x - 8, y - 39, x + 8, y - 23, '#fff8d6', '#e0a732', '#7a4a0e'));
+    disc(ctx, x, y - 31, 9.5, INK);
+    disc(ctx, x, y - 31, 8.5, chromeDisc(x, y - 31, 8));
     disc(ctx, x, y - 31, 6.5, '#0a0418');
     text(String(charge), x, y - 31, 10, hsl(hue, 100, 90));
   }
@@ -1123,8 +1155,8 @@ function drawHoles(front) {
   for (const x of domeXs) { // the domes the ball bounces off: dark steel, gold rim, an inner ring
     const dome = (r = POST_R) => { ctx.moveTo(x - r, H + 4); ctx.arc(x, cy, r, Math.PI, 0); ctx.lineTo(x + r, H + 4); ctx.closePath(); };
     ctx.save(); ctx.translate(2, 3); path(ctx, '#0007', dome); ctx.restore();
-    path(ctx, gradient(ctx, 0, capY, 0, cy, '#ffe9a0', '#d8a23a', '#7a4a0e'), dome);
-    ctx.strokeStyle = '#2a1204'; ctx.lineWidth = 2.5; ctx.stroke();
+    path(ctx, gradient(ctx, 0, capY, 0, cy, '#ffffff', '#9fb6c8', '#4f6b80'), dome);
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
     path(ctx, gradient(ctx, x - POST_R, capY, x + POST_R, cy, '#5ea8ff', '#1d4fa8', '#0b1d4a'), () => dome(POST_R - 6));
     path(ctx, gradient(ctx, 0, capY + 10, 0, cy, '#9ad0ff', '#2a62c4', '#10265c'), () => dome(POST_R - 16));
     ctx.strokeStyle = '#ffd765'; ctx.lineWidth = 2; ctx.stroke();
@@ -1151,11 +1183,11 @@ function drawHoles(front) {
 function angelIcon(glow) {
   for (const d of [-1, 1]) // wings: three overlapping feathers each side
     for (let f = 0; f < 3; f++) {
-      oval(ctx, d * (10 + f * 3.4), -2 - f * 2.6, 7 - f, 3.4, '#1b1240', d * (0.5 + f * 0.28));
+      oval(ctx, d * (10 + f * 3.4), -2 - f * 2.6, 7 - f, 3.4, '#08305a', d * (0.5 + f * 0.28));
       oval(ctx, d * (10 + f * 3.4), -2 - f * 2.6, 6 - f, 2.5, glow ? '#ffffff' : '#fffaf0', d * (0.5 + f * 0.28));
     }
   drawBall(ctx, 0, 0, false);
-  ctx.strokeStyle = '#1b1240'; ctx.lineWidth = 4; // halo
+  ctx.strokeStyle = '#08305a'; ctx.lineWidth = 4; // halo
   ctx.beginPath(); ctx.ellipse(0, -13, 8, 2.8, 0, 0, 7); ctx.stroke();
   ctx.strokeStyle = glow ? '#fff6b0' : '#ffd84a'; ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.ellipse(0, -13, 8, 2.8, 0, 0, 7); ctx.stroke();
@@ -1196,14 +1228,14 @@ function drawSpinner(s) {
   ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
   disc(ctx, 0, 6, R + 18, '#0007');
   disc(ctx, 0, 0, R + 18, radial(ctx, 0, 0, R + 18, '#fff3c0', '#ffc43a', '#a8620c'));
-  disc(ctx, 0, 0, R + 5, '#1b1240');
+  disc(ctx, 0, 0, R + 5, '#08305a');
   ctx.save();
   ctx.rotate(rot);
   for (let i = 0; i < SPIN_SLICES; i++) {
     const win = i % 2 === 0, a0 = i * slice, glow = done && win === s.win && Math.sin(clock * 12) > 0;
     path(ctx, win ? radial(ctx, 0, 0, R, '#ffffff', glow ? '#ffffff' : '#fff4d0', '#e8c060') : radial(ctx, 0, 0, R, glow ? '#ff6a3a' : '#5a0a10', '#a01218', '#1a0306'),
       () => { ctx.moveTo(0, 0); ctx.arc(0, 0, R, a0, a0 + slice); ctx.closePath(); });
-    ctx.strokeStyle = '#1b1240';
+    ctx.strokeStyle = '#08305a';
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.save();
@@ -1221,7 +1253,7 @@ function drawSpinner(s) {
   }
   disc(ctx, 0, 0, 22, radial(ctx, 0, 0, 22, '#fff6c8', '#ffc43a', '#8a4c08'));
   drawBall(ctx, 0, 0, false);
-  path(ctx, '#1b1240', () => { ctx.moveTo(-15, -R - 26); ctx.lineTo(15, -R - 26); ctx.lineTo(0, -R + 6); ctx.closePath(); }); // pointer
+  path(ctx, '#08305a', () => { ctx.moveTo(-15, -R - 26); ctx.lineTo(15, -R - 26); ctx.lineTo(0, -R + 6); ctx.closePath(); }); // pointer
   path(ctx, gradient(ctx, -12, 0, 12, 0, '#a8620c', '#fff3c0', '#ffc43a'), () => { ctx.moveTo(-11, -R - 23); ctx.lineTo(11, -R - 23); ctx.lineTo(0, -R + 1); ctx.closePath(); });
   ctx.restore();
   if (done) { // only the verdict, popping in under the wheel
