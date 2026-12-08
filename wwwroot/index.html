@@ -17,10 +17,14 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <link rel="preload" href="fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/selawik-bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face { font-family: "Baloo 2"; src: url(fonts/baloo2-latin.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-semibold.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 8px; color: #fff;
-         font: 600 16px "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+         font: 400 16px "Selawik", "Segoe UI", system-ui, sans-serif; /* Selawik for reading; headline type sets Baloo 2 itself */
          /* Frutiger Aero sky: bright at the top, soft bubbles, a white swoosh, deep aqua below */
          background:
            radial-gradient(circle at 12% 22%, #ffffff40 0 38px, #ffffff00 40px),
@@ -34,8 +38,8 @@
   /* Aqua gel buttons: a glassy blue pill with a hard white shine on its top half and a glow pooling at the bottom.
      .go is the green gel, for the one main thing to do next. */
   button { --gel: #5fd4ff, #1d92e0 55%, #0a5bb0; --rim: #0a3a6a;
-           font: 700 15.5px "Baloo 2", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .02em; line-height: 1.25;
-           padding: 8px 22px 7px; border-radius: 99px; border: 1.5px solid var(--rim); text-shadow: 0 1px 1px var(--rim), 0 0 6px #0a3a6a66;
+           font: 600 15px "Selawik", "Segoe UI", system-ui, sans-serif; color: #fff; cursor: pointer; letter-spacing: .01em; line-height: 1.25;
+           padding: 8px 22px; border-radius: 99px; border: 1.5px solid var(--rim); text-shadow: 0 1px 1px var(--rim), 0 0 6px #0a3a6a66;
            background: linear-gradient(#ffffffd0, #ffffff50 46%, #ffffff00 50%) padding-box, linear-gradient(var(--gel)) padding-box;
            box-shadow: inset 0 0 0 1.5px #ffffff90, inset 0 -5px 9px #9ff6ffaa, 0 3px 0 var(--rim), 0 8px 18px #0a3a6a55;
            transition: filter .15s, transform .12s, box-shadow .15s; }
@@ -52,7 +56,7 @@
            box-shadow: inset 0 0 0 3px #f2fbff, inset 0 0 0 5px #8aa4b8, inset 0 0 0 6.5px #0a3a6a, inset 0 0 30px #9ff6ff55, 0 24px 60px #0a3a6a99, 0 0 50px #ffffff66;
            max-width: 360px; text-shadow: 0 1px 2px #0a3a6a99; }
   dialog::backdrop { background: #0b4f9a66; backdrop-filter: blur(6px) saturate(1.2); }
-  dialog h2 { margin: 4px; font-size: 32px; font-weight: 800; color: #fff; text-shadow: 0 2px 0 #0a3a6a, 0 0 18px #9ff6ffcc; }
+  dialog h2 { margin: 4px; font: 800 32px "Baloo 2", "Trebuchet MS", system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 #0a3a6a, 0 0 18px #9ff6ffcc; }
   dialog pre { text-align: left; white-space: pre-wrap; word-break: break-all; user-select: all; text-shadow: none;
                background: #ffffffe0; color: #0a3a6a; box-shadow: inset 0 2px 6px #0a3a6a66; padding: 10px; border-radius: 12px; font-size: 13px; }
   dialog button { margin: 3px; }
@@ -65,7 +69,7 @@
   #end[open]::backdrop { animation: fade .4s; }
   @keyframes pop { from { transform: scale(.6) rotate(-3deg); opacity: 0; } }
   @keyframes fade { from { opacity: 0; } }
-  #endTitle { font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .02em; transform: rotate(-2deg);
+  #endTitle { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-weight: 800; font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .02em; transform: rotate(-2deg);
               background: linear-gradient(#ffffff, #e8fdff 45%, #7fe0ff 55%, #2ba6e8); -webkit-background-clip: text; background-clip: text; color: transparent;
               -webkit-text-stroke: 1.5px #0a3a6a; filter: drop-shadow(0 3px 0 #0a3a6a) drop-shadow(0 0 14px #ffffffcc); text-shadow: none; }
   #end.lost #endTitle { background-image: linear-gradient(#ffffff, #dfe8ef 50%, #8aa4b8); filter: drop-shadow(0 3px 0 #33475a) drop-shadow(0 0 12px #ffffff99); }
@@ -73,14 +77,14 @@
                background: linear-gradient(#ffffff90, #ffffff20 48%, #ffffff00 52%), linear-gradient(#b2f06a, #4cbb2c 55%, #217a14); box-shadow: inset 0 0 0 1.5px #ffffffa0, 0 3px 0 #155a10;
                clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%); }
   #end #rank:empty { display: none; }
-  #total { font-size: 46px; font-weight: 700; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums;
+  #total { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-size: 46px; font-weight: 800; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums;
            text-shadow: 0 3px 0 #0a3a6a, 0 0 20px #ffffffcc; }
   #end #breakdown { background: #0a3a6a55; border-radius: 14px; padding: 6px; box-shadow: inset 0 2px 8px #0a3a6a99, 0 1px 0 #ffffff55; }
   #end details { font-size: 13px; color: #e0f8ff; margin: 6px 0; cursor: pointer; }
   #end p { margin: 6px 0 10px; font-size: 14px; color: #e0f8ff; }
   #end .primary { display: block; width: 80%; margin: 4px auto 10px; padding: 13px 22px; font-size: 21px; }
   #end .minor button { padding: 5px 14px 4px; font-size: 13.5px; --gel: #f4fbff, #c4d8e6 55%, #8aa4b8; --rim: #33475a; color: #0a3a6a; text-shadow: 0 1px 0 #ffffff; }
-  #rank { font-size: 22px; font-weight: 800; letter-spacing: .08em; color: #fff; text-shadow: 0 2px 0 #155a10, 0 0 10px #eaffd0; }
+  #rank { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-size: 22px; font-weight: 800; letter-spacing: .08em; color: #fff; text-shadow: 0 2px 0 #155a10, 0 0 10px #eaffd0; }
   #breakdown { margin: 6px auto 8px; font-size: 14px; }
   #breakdown li:last-child { color: #d8ff9a; font-weight: 800; }
   dialog h3 { margin: 10px 0 4px; font-size: 16px; color: #e0f8ff; }
@@ -527,9 +531,12 @@ function handleEvents() {
   if (hitsNow.length) playHits(hitsNow);
 }
 
-const FONT = '"Baloo 2", "Trebuchet MS", system-ui, sans-serif';
+// Canvas type: small labels, the status line and lettering read in Selawik; anything bigger is
+// headline type in Baloo 2.
+const FONT = '"Baloo 2", "Trebuchet MS", system-ui, sans-serif', UI_FONT = '"Selawik", "Segoe UI", system-ui, sans-serif';
+document.fonts?.load('700 14px Selawik'); document.fonts?.load('800 24px "Baloo 2"'); // canvas text never asks for a font itself
 function text(str, x, y, size, color = '#fff', align = 'center') {
-  ctx.font = `${size >= 15 ? 800 : 700} ${size}px ${FONT}`;
+  ctx.font = size > 16 ? `800 ${size}px ${FONT}` : `700 ${size}px ${UI_FONT}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';

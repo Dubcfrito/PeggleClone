@@ -15,24 +15,28 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <link rel="preload" href="fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/selawik-bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face { font-family: "Baloo 2"; src: url(fonts/baloo2-latin.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-semibold.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+  @font-face { font-family: "Selawik"; src: url(fonts/selawik-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   /* Frutiger Aero, matching the game: sky, aqua glass, chrome edges, green for what's yours. */
   :root { --gold: #ffe14d; --ink: #0a3a6a; --chrome: #f2fbff; --cell: 106px; --first: 200px; }
-  body { margin: 0; min-height: 100dvh; color: #fff; font: 600 15px "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+  body { margin: 0; min-height: 100dvh; color: #fff; font: 400 15px "Selawik", "Segoe UI", system-ui, sans-serif;
          background:
            radial-gradient(circle at 10% 18%, #ffffff40 0 38px, #ffffff00 40px),
            radial-gradient(circle at 88% 10%, #ffffff30 0 60px, #ffffff00 62px),
            radial-gradient(ellipse 140% 40% at 30% 108%, #9cf06a66, #9cf06a00 70%),
            linear-gradient(#c9f6ff, #55c8f0 25%, #1789d2 50%, #0a559e 75%, #052a5c) fixed; }
   header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 20px 6px; max-width: 1400px; margin: 0 auto; }
-  h1 { margin: 0; font-size: 38px; font-weight: 800; line-height: 1.1; letter-spacing: .01em;
+  h1 { margin: 0; font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-size: 38px; font-weight: 800; line-height: 1.1; letter-spacing: .01em;
        background: linear-gradient(#ffffff, #e8fdff 45%, #7fe0ff 55%, #2ba6e8); -webkit-background-clip: text; background-clip: text; color: transparent;
        -webkit-text-stroke: 1.2px var(--ink); filter: drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 0 12px #ffffffcc); }
   header p { margin: 0; color: #08305a; flex: 1 1 260px; text-shadow: 0 1px 0 #ffffff99; }
   a.btn, button { --gel: #5fd4ff, #1d92e0 55%, #0a5bb0; --rim: var(--ink);
-           font: 700 15px "Baloo 2", "Trebuchet MS", system-ui, sans-serif; color: #fff; cursor: pointer; text-decoration: none; line-height: 1.25;
-           padding: 7px 20px 6px; border-radius: 99px; border: 1.5px solid var(--rim); text-shadow: 0 1px 1px var(--rim);
+           font: 600 15px "Selawik", "Segoe UI", system-ui, sans-serif; color: #fff; cursor: pointer; text-decoration: none; line-height: 1.25;
+           padding: 7px 20px; border-radius: 99px; border: 1.5px solid var(--rim); text-shadow: 0 1px 1px var(--rim);
            background: linear-gradient(#ffffffd0, #ffffff50 46%, #ffffff00 50%) padding-box, linear-gradient(var(--gel)) padding-box;
            box-shadow: inset 0 0 0 1.5px #ffffff90, inset 0 -5px 9px #9ff6ffaa, 0 3px 0 var(--rim), 0 8px 18px #0a3a6a55; transition: filter .15s, transform .12s; }
   a.btn { --gel: #b2f06a, #4cbb2c 55%, #217a14; --rim: #155a10; }
@@ -65,7 +69,7 @@
   td.c a { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; min-height: 50px; padding: 6px 4px;
            color: inherit; text-decoration: none; border-radius: 10px; margin: 3px; transition: background .12s, transform .12s; }
   td.c a:hover { background: #ffffff1a; transform: translateY(-1px); }
-  td.c .pts { font-weight: 800; font-size: 15px; color: #fff; text-shadow: 0 1px 0 var(--ink), 0 0 8px #9ff6ff; font-variant-numeric: tabular-nums; }
+  td.c .pts { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-weight: 800; font-size: 16px; color: #fff; text-shadow: 0 1px 0 var(--ink), 0 0 8px #9ff6ff; font-variant-numeric: tabular-nums; }
   td.c .name { font-size: 12.5px; color: #e0f8ff; max-width: calc(var(--cell) - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.c .play { font-size: 12.5px; color: #ffffffa8; }
   td.c a:hover .play { color: #fff; }

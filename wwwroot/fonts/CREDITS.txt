@@ -1,3 +1,9 @@
 baloo2-latin.woff2 - Baloo 2 (variable, weights 400-800, Latin subset) by Ek Type.
 SIL Open Font License 1.1: https://openfontlicense.org
 Source: https://fonts.google.com/specimen/Baloo+2
+
+selawik-regular.woff2, selawik-semibold.woff2, selawik-bold.woff2 - Selawik 1.01 by Microsoft,
+an open-source stand-in for Segoe UI (the Windows Vista/7 interface face). The .woff2 files are
+exactly as published in the release (unmodified, so the Reserved Font Name applies as-is).
+SIL Open Font License 1.1, full text in Selawik-LICENSE.txt.
+Source: https://github.com/microsoft/Selawik/releases/tag/1.01
