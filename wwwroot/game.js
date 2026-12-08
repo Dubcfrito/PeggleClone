@@ -613,25 +613,14 @@ function rank(g) {
 
 // One emoji per shot, Wordle style.
 const shotIcon = s => s.fever ? '🔥' : s.caught ? '🪣' : !s.hits ? '⚫' : s.points >= FREE_BALL_AT[0] ? '💥' : s.oranges >= 3 ? '🟧' : s.oranges ? '🟠' : '⚪';
-const bar = (frac, n = 10) => '▰'.repeat(Math.round(frac * n)) + '▱'.repeat(n - Math.round(frac * n));
-const SPARK = '▁▂▃▄▅▆▇█';
-function sparkline(values) {
-  const top = Math.max(1, ...values);
-  return values.map(v => SPARK[Math.min(7, Math.round(Math.sqrt(v / top) * 7))]).join('');
-}
 
 function shareText(g, title, url) {
-  const r = rank(g), n = x => x.toLocaleString('en-US'), fever = g.shots.find(s => s.fever);
-  const styles = Object.entries(g.styles).map(([k, c]) => STYLES[k].name + (c > 1 ? ` ×${c}` : '')).join(' · ');
+  const r = rank(g), n = x => x.toLocaleString('en-US');
   return [
     `🌸 PEGFALL · ${title}`,
     g.state === 'won' ? `${r.icon} ${r.name.toUpperCase()} · cleared in ${g.shots.length} shot${g.shots.length === 1 ? '' : 's'}, ${g.ballsLeft} to spare`
       : `${r.icon} ${r.name} · ${g.totalOrange - g.orangeHit} orange left`,
-    `🟠 ${bar(g.orangeHit / g.totalOrange)} ${g.orangeHit}/${g.totalOrange}`,
     `🎯 ${g.shots.map(shotIcon).join('')}${g.state === 'won' ? ' ' + '🟢'.repeat(Math.min(g.ballsLeft, 10)) : ''}`,
-    `📈 ${sparkline(g.shots.map(s => s.points))}`,
-    fever && `🔥 Fever hole +${n(fever.hole)}`,
-    styles && `✨ ${styles}`,
     `🏆 ${n(g.score)} pts`,
     url,
   ].filter(Boolean).join('\n');

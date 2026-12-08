@@ -34,7 +34,12 @@
            radial-gradient(ellipse 140% 40% at 30% 108%, #9cf06a66, #9cf06a00 70%),
            linear-gradient(#c9f6ff, #55c8f0 25%, #1789d2 50%, #0a559e 75%, #052a5c) fixed;
          display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; }
-  nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  /* One row of buttons at every size: when it doesn't fit it scrolls sideways instead of wrapping,
+     so it never eats into the board. Padding leaves room for the buttons' shadows. */
+  nav { display: flex; gap: 12px; flex-wrap: nowrap; justify-content: safe center; max-width: 100vw; box-sizing: border-box;
+        overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 4px 12px 14px; margin-bottom: -10px; }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { flex: none; white-space: nowrap; }
   /* Aqua gel buttons: a glassy blue pill with a hard white shine on its top half and a glow pooling at the bottom.
      .go is the green gel, for the one main thing to do next. */
   button { --gel: #5fd4ff, #1d92e0 55%, #0a5bb0; --rim: #0a3a6a;
@@ -105,13 +110,15 @@
   #stage { position: relative; display: flex; justify-content: center; width: 100%; }
   #menuBtn, #turn { display: none; }
   dialog { max-height: calc(100dvh - 24px); overflow: auto; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); }
-  /* Phones held upright: board edge to edge, buttons in a grid under it, a nudge to turn sideways. */
+  /* Phones held upright: board edge to edge, a compact scrolling strip of buttons under it (faded at
+     the edges so it reads as scrollable), a nudge to turn sideways. */
   @media (orientation: portrait) and (max-width: 760px) {
-    body { padding: max(6px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)); justify-content: flex-start; gap: 12px; }
+    body { padding: max(6px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)); justify-content: center; gap: 12px; }
     canvas { width: 100vw; border-radius: 0; }
-    nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: calc(100vw - 24px); }
-    nav button { padding: 12px 8px; font-size: 15px; }
-    #turn { display: block; color: #e0f8ff; text-shadow: 0 1px 2px #052a5c; font-size: 14px; opacity: .85; text-align: center; }
+    nav { gap: 8px; width: 100vw; justify-content: flex-start;
+          mask-image: linear-gradient(90deg, #0000, #000 14px, #000 calc(100% - 28px), #0000); }
+    nav button { padding: 7px 16px; font-size: 14px; }
+    #turn { display: block; order: 2; color: #e0f8ff; text-shadow: 0 1px 2px #052a5c; font-size: 14px; opacity: .85; text-align: center; }
   }
   /* Phones on their side: the board takes the whole screen, buttons tuck into a menu. */
   @media (orientation: landscape) and (max-height: 560px) {
