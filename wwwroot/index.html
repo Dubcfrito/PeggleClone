@@ -53,7 +53,7 @@
                  box-shadow: inset 0 0 0 1.5px #ffffffc0, inset 0 -5px 10px #c8fbffcc, 0 4px 0 var(--rim), 0 10px 22px #0a3a6a66, 0 0 18px #aef4ff99; }
   button:active { transform: translateY(3px); box-shadow: inset 0 0 0 1.5px #ffffff90, inset 0 2px 6px #0a3a6a88, 0 0 0 var(--rim), 0 3px 8px #0a3a6a55; }
   button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #1d92e0; }
-  canvas { width: min(100%, 1100px, calc((100dvh - 26px - var(--nav, 50px)) * 1000 / 766)); aspect-ratio: 1000 / 766;
+  canvas { width: min(100%, 1100px, calc((100dvh - 26px - var(--nav, 50px)) * var(--arw, 1000) / var(--arh, 766))); aspect-ratio: var(--arw, 1000) / var(--arh, 766);
            border-radius: 18px; touch-action: none; cursor: crosshair; box-shadow: 0 0 0 1px #0a3a6a88, 0 20px 50px #0a3a6a88, 0 0 40px #ffffff66; }
   /* Dialogs are aqua glass panes in a chrome bezel, with a big sheen across the top. */
   dialog { color: #fff; text-align: center; border: 1.5px solid #0a3a6a; border-radius: 26px; padding: 18px 22px;
@@ -110,15 +110,14 @@
   #stage { position: relative; display: flex; justify-content: center; width: 100%; }
   #menuBtn, #turn { display: none; }
   dialog { max-height: calc(100dvh - 24px); overflow: auto; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); }
-  /* Phones held upright: board edge to edge, a compact scrolling strip of buttons under it (faded at
-     the edges so it reads as scrollable), a nudge to turn sideways. */
+  /* Phones held upright: the tall cabinet edge to edge (as tall as fits over the buttons), a compact
+     scrolling strip of buttons under it, faded at the edges so it reads as scrollable. */
   @media (orientation: portrait) and (max-width: 760px) {
     body { padding: max(6px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)); justify-content: center; gap: 12px; }
-    canvas { width: 100vw; border-radius: 0; }
+    canvas { width: min(100vw, calc((100dvh - var(--nav, 50px) - 30px) * var(--arw) / var(--arh))); border-radius: 0; }
     nav { gap: 8px; width: 100vw; justify-content: flex-start;
           mask-image: linear-gradient(90deg, #0000, #000 14px, #000 calc(100% - 28px), #0000); }
     nav button { padding: 7px 16px; font-size: 14px; }
-    #turn { display: block; order: 2; color: #e0f8ff; text-shadow: 0 1px 2px #052a5c; font-size: 14px; opacity: .85; text-align: center; }
   }
   /* Phones on their side: the board takes the whole screen, buttons tuck into a menu. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -193,12 +192,17 @@ let ctx = canvas.getContext('2d'); // swapped briefly while painting the cached 
 const DPR = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 const hiCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w * DPR), height: Math.round(h * DPR) });
 const scaled2d = cv => { const c = cv.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0); return c; };
-// The cabinet is laid out in a 1000x736 space drawn TOP px down, under a strip for the level title.
-const VW = 1000, VH = 736, TOP = 30, CH = VH + TOP, FX = 100, FY = 108;
+// The cabinet is laid out in a VW x VH space drawn TOP px down, under a strip for the level title.
+// Two cabinets: WIDE (side columns for the ball tank and fever meter) and TALL for phones held
+// upright (the field runs edge to edge, the tank and meter become pills under it). relayout() swaps.
+const TOP = 30, FY = 108;
+const LAYOUTS = { wide: { VW: 1000, VH: 736, FX: 100 }, tall: { VW: 860, VH: 920, FX: 30 } };
+let tall = false, VW, VH, CH, FX;
+// Tall cabinet: the two pills under the field (their centre lines) and where each tube runs.
+const PILL_Y = [770, 844], TUBE_X0 = 140, PILL_R = 32;
+const tubeX1 = () => VW - 92;
 const MAX_ANGLE = 1.45;
 const today = () => new Date().toISOString().slice(0, 10); // UTC: everyone gets the same day
-canvas.width = Math.round(1000 * DPR);
-canvas.height = Math.round(766 * DPR);
 const scenery = hiCanvas(W, H);
 
 let g, mode, seed, angle = 0, ended, best = 0, bestName = '', popups = [], sparks = [], clock = 0;
@@ -702,6 +706,24 @@ function tube(x) {
   }
 }
 
+// The same tube lying on its side, for the tall cabinet's pills (centre line cy).
+function tubeH(cy) {
+  const x0 = TUBE_X0, x1 = tubeX1(), w = x1 - x0;
+  box(x0 - 2, cy - 22, w + 4, 44, 21, '#02142888');
+  box(x0, cy - 20, w, 40, 19, gradient(ctx, 0, cy - 20, 0, cy + 20, '#5fb8e8aa', '#06305acc', '#0b4f8acc', '#04284ccc', '#5fb8e8aa'));
+  box(x0 + 5, cy - 18, w - 10, 36, 16, '#021428');
+  box(x0 + 6, cy - 17, w - 12, 34, 15, gradient(ctx, 0, cy - 17, 0, cy + 17, '#021428', '#0d4378', '#18609e', '#021428'));
+  for (const x of [x0 - 10, x1 - 10]) {
+    box(x + 2, cy - 27 + 2, 20, 54, 8, '#02142888');
+    box(x, cy - 27, 20, 54, 8, gradient(ctx, 0, cy - 27, 0, cy + 27, '#0b1f33', '#6f8ba0', '#e6f3fb', '#ffffff', '#8aa3b6', '#55708a', '#cfe2ee', '#3a5468'), INK, 1.5);
+    box(x + 2.5, cy - 24, 2.2, 48, 1.1, '#ffffffb0');
+  }
+}
+const shineH = cy => {
+  const x0 = TUBE_X0 + 14, x1 = tubeX1() - 14;
+  box(x0, cy - 14, x1 - x0, 7, 4, gradient(ctx, 0, cy - 14, 0, cy - 7, '#ffffff10', '#ffffff55', '#ffffff10'));
+  box(x0 + 6, cy + 9, x1 - x0 - 12, 3, 2, '#ffffff18');
+};
 const shine = x => {
   box(x - 14, 214, 7, 414, 4, gradient(ctx, x - 14, 0, x - 7, 0, '#ffffff10', '#ffffff55', '#ffffff10'));
   box(x + 9, 220, 3, 400, 2, '#ffffff18');
@@ -717,9 +739,23 @@ const COL = 46, PLATE_Y = 21;
 const PANEL_Y = 94, BADGE_Y = 158, LABEL_Y = 116;
 
 // Everything that never changes is painted once into frameArt.
-const frameArt = hiCanvas(VW, CH);
+let frameArt;
+const portrait = matchMedia('(orientation: portrait) and (max-width: 760px)');
+function relayout() {
+  tall = portrait.matches;
+  ({ VW, VH, FX } = LAYOUTS[tall ? 'tall' : 'wide']);
+  CH = VH + TOP;
+  canvas.width = Math.round(VW * DPR);
+  canvas.height = Math.round(CH * DPR);
+  document.documentElement.style.setProperty('--arw', VW);
+  document.documentElement.style.setProperty('--arh', CH);
+  paintFrame();
+}
+// Score plates in the header (left edge of each, 180 wide), and the header's orbs.
+const plateXs = () => tall ? [100, VW - 280] : [110, 710];
 function paintFrame() {
   const main = ctx, rng = makeRng('aero-cabinet'); // seeded: the same bubbles on every load
+  frameArt = hiCanvas(VW, CH);
   ctx = scaled2d(frameArt);
   // The cabinet: sky at the top falling to deep water, sun shafts slanting down, caustics below.
   box(0, 0, VW, CH, 22, gradient(ctx, 0, 0, VW * 0.2, CH, '#c8f4ff', '#5cc6f2', '#1a86d4', '#0b5aa8', '#073f80'));
@@ -760,8 +796,10 @@ function paintFrame() {
   // with ~9px clear round the tube; the header is a full pill whose round ends hold the corner orbs.
   ctx.save();
   ctx.translate(0, TOP);
-  const panels = [[COL - 33, PANEL_Y, 66, 702 - PANEL_Y], [VW - COL - 33, PANEL_Y, 66, 702 - PANEL_Y]], header = [14, 8, VW - 28, 80];
-  for (const [x, y, w, h] of panels) glassPanel(x, y, w, h, 33, '#0b4f8add', '#06386ae6', '#04284cee', rng);
+  const panels = tall ? PILL_Y.map(cy => [14, cy - PILL_R, VW - 28, PILL_R * 2])
+    : [[COL - 33, PANEL_Y, 66, 702 - PANEL_Y], [VW - COL - 33, PANEL_Y, 66, 702 - PANEL_Y]], header = [14, 8, VW - 28, 80];
+  const pr = tall ? PILL_R : 33;
+  for (const [x, y, w, h] of panels) glassPanel(x, y, w, h, pr, '#0b4f8add', '#06386ae6', '#04284cee', rng);
   glassPanel(...header, 40, '#a6f2ff', '#3ab4ee', '#0d5fae', rng);
   // Bubbles live inside the glass, behind everything set into it: never on a rim or a control.
   const inGlass = (x, y, w, h, r, n, rise) => {
@@ -769,12 +807,12 @@ function paintFrame() {
     for (let i = 0; i < n; i++) { const rr = 1.8 + rng() ** 2 * 5; bubble(ctx, x + 4 + rng() * (w - 8), y + h - rng() ** rise * h, rr, rng() * 6.28, 0.8); }
     ctx.restore();
   };
-  for (const [x, y, w, h] of panels) inGlass(x, y, w, h, 33, 16, 0.6);
+  for (const [x, y, w, h] of panels) inGlass(x, y, w, h, pr, tall ? 26 : 16, 0.6);
   inGlass(...header, 40, 22, 1);
-  for (const [x, y, w, h] of panels) pipeRect(x, y, w, h, 33, 6);
+  for (const [x, y, w, h] of panels) pipeRect(x, y, w, h, pr, 6);
   pipeRect(...header, 40, 7);
 
-  for (const x of [110, 710]) { // score plates: deep blue glass in chrome, centred in the header
+  for (const x of plateXs()) { // score plates: deep blue glass in chrome, centred in the header
     glassPanel(x, PLATE_Y, 180, 54, 27, '#02184a', '#0b46b0', '#1f7ae8', rng);
     pipeRect(x, PLATE_Y, 180, 54, 27, 6);
   }
@@ -784,19 +822,23 @@ function paintFrame() {
   box(FX - 3, FY - 3, W + 6, H + 6, 6, '#021428');
   pipeRect(FX - 9, FY - 9, W + 18, H + 18, 14, 16);
 
-  tube(COL);
-  tube(VW - COL);
-  for (const x of [COL, VW - COL]) { badge(x, BADGE_Y, 20); badgeGlass(x, BADGE_Y, 20); }
-
   // Glass orbs: centred in the header's round ends, midway between each score plate and the
-  // medallion, and in the round foot of each side panel.
-  const foot = 702 - 33;
-  for (const [x, y, hue] of [[14 + 40, 48, 192], [VW - 54, 48, 192], [350, 48, 130], [VW - 350, 48, 130], [COL, foot, 175]]) {
+  // medallion, and in the round foot of each side panel (tall: the right end of the balls pill).
+  // The other foot (tall: the fever pill's end) holds a bigger orange orb: the oranges left.
+  const mid = tall ? 323 : 350, [oranges, small] = tall ? [[VW - 50, PILL_Y[1]], [VW - 50, PILL_Y[0]]] : [[VW - COL, 702 - 33], [COL, 702 - 33]];
+  if (tall) {
+    for (const cy of PILL_Y) { tubeH(cy); badge(50, cy, 20); badgeGlass(50, cy, 20); }
+  } else {
+    tube(COL);
+    tube(VW - COL);
+    for (const x of [COL, VW - COL]) { badge(x, BADGE_Y, 20); badgeGlass(x, BADGE_Y, 20); }
+  }
+  for (const [x, y, hue] of [[14 + 40, 48, 192], [VW - 54, 48, 192], [mid, 48, 130], [VW - mid, 48, 130], [...small, 175]]) {
     pipeRing(x, y, 11.5, 4.5);
     orb(ctx, x, y, 9.5, hue);
   }
-  pipeRing(VW - COL, foot, 15.5, 5); // the right foot holds a bigger orange orb: the oranges left (drawFrame)
-  orb(ctx, VW - COL, foot, 13, 28);
+  pipeRing(...oranges, 15.5, 5);
+  orb(ctx, ...oranges, 13, 28);
   for (const [x, y, s] of [[FX + 30, FY - 9, 4], [FX + W - 60, FY + H + 9, 3.5], [VW - 60, 8, 3.5]]) glint(x, y, s);
   ctx.restore();
 
@@ -830,19 +872,24 @@ function drawStrip() {
   ctx.clearRect(0, 0, VW, CH);
   ctx.drawImage(frameArt, 0, 0, VW, CH);
   const who = CHARACTERS[g.power];
-  text(title(), 200, 21, 16, '#ffffff');
-  text(`${who.name} · ${who.power}`, 800, 21, 16, '#ffffff');
+  text(title(), VW * 0.2, 21, 16, '#ffffff');
+  text(`${who.name} · ${who.power}`, VW * 0.8, 21, 16, '#ffffff');
 }
 
 function drawFrame() {
-  for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, (bestName ? `HIGH SCORE · ${bestName}` : 'HIGH SCORE').toUpperCase(), best, 0]]) {
+  const [px0, px1] = plateXs();
+  for (const [x, label, value, pop] of [[px0, 'SCORE', Math.round(shownScore), scorePop], [px1, (bestName ? `HIGH SCORE · ${bestName}` : 'HIGH SCORE').toUpperCase(), best, 0]]) {
     text(label, x + 24, PLATE_Y + 16, 13, '#bff4ff', 'left');
     const size = 24 * (1 + 0.18 * pop);
     if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, PLATE_Y + 35, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
     text(value.toLocaleString(), x + 158, PLATE_Y + 35, size, aquaText(PLATE_Y + 35, size), 'right');
   }
   const who = CHARACTERS[g.power];
+  if (tall) drawPills(); else drawColumns();
+  statusLine(who);
+}
 
+function drawColumns() {
   // left: balls remaining
   text('BALLS', COL, LABEL_Y, 14, '#e6fbff');
   text(g.ballsLeft, COL, BADGE_Y, 23 * (1 + 0.35 * countPop), '#8dff6a');
@@ -928,8 +975,98 @@ function drawFrame() {
   }
   shine(x);
   text(String(g.totalOrange - g.orangeHit), x, 702 - 33, 15, '#ffffff'); // in the orange orb at the foot
+}
 
-  // status line under the board
+// Tall cabinet: the same gauges laid along the two pills under the field. The ball stack's position
+// (b.y, barTop: 200 at the tube's open end, 634 at its floor) maps onto x, so the stack fills from
+// the left and a shot ball leaves from the right-hand end.
+const stackX = u => TUBE_X0 + 10 + (634 - u) * (tubeX1() - TUBE_X0 - 20) / 434;
+function drawPills() {
+  const [cy, fy] = PILL_Y, x0 = TUBE_X0, x1 = tubeX1();
+  text('BALLS', 106, cy, 14, '#e6fbff');
+  text(g.ballsLeft, 50, cy, 23 * (1 + 0.35 * countPop), '#8dff6a');
+  const surf = x => cy - 13 + Math.sin(x * 0.4 + clock * 3) * 1.4;
+  path(ctx, gradient(ctx, 0, cy - 14, 0, cy + 17, '#5fd8ff55', '#1aa0d866', '#0b5a9a88', '#04305a99'), () => {
+    ctx.moveTo(x0 + 8, cy + 17);
+    for (let px = x0 + 8; px <= x1 - 8; px += 3) ctx.lineTo(px, surf(px));
+    ctx.lineTo(x1 - 8, cy + 17);
+    ctx.closePath();
+  });
+  ctx.strokeStyle = '#d8f8ffcc'; ctx.lineWidth = 1.2; // the meniscus
+  ctx.beginPath(); for (let px = x0 + 9; px <= x1 - 9; px += 3) ctx.lineTo(px, surf(px)); ctx.stroke();
+  if (ballStack.length) for (const side of [-1, 1]) { // light bars that run out and back with the stack
+    const by = cy + side * 13.5, left = stackX(634), right = stackX(barTop - 6), pulse = 0.8 + 0.2 * Math.sin(clock * 4 + side);
+    ctx.globalCompositeOperation = 'lighter';
+    box(left, by - 3.5, right - left, 7, 3.5, gradient(ctx, left, 0, right, 0, `rgba(60,200,60,${0.18 * pulse})`, `rgba(140,255,110,${0.32 * pulse})`));
+    box(left + 2, by - 1.3, right - left - 4, 2.6, 1.3, gradient(ctx, left, 0, right, 0, 'rgba(40,160,40,0.7)', `rgba(110,255,90,${0.9 * pulse})`, '#eaffd8'));
+    disc(ctx, right - 2, by, 4.5, `rgba(200,255,170,${0.55 * pulse})`);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 2; i++) { // caustics swaying along the tank
+    ctx.strokeStyle = `rgba(160,240,255,${0.12 - i * 0.04})`; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let px = x0 + 10; px <= x1 - 10; px += 8) ctx.lineTo(px, cy + 2 + Math.sin(px * 0.03 + clock * 1.6 + i * 2.1) * (4 + i * 3));
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  const tankBubble = (i, front) => { // bubbles rise from the floor of the tank to the surface, wobbling
+    const speed = 0.35 + (i * 0.037) % 0.2, k = (clock * speed + i * 0.318) % 1, r = 1.6 + (i * 1.7) % 2.4;
+    if ((i % 2 === 0) !== front) return;
+    const bx = x0 + 16 + ((i * 0.6180339) % 1) * (x1 - x0 - 32) + Math.sin(clock * 2.3 + i * 1.9) * 3, by = cy + 15 - k * 26;
+    ctx.globalAlpha = Math.min(1, (1 - k) * 6, k * 10);
+    ctx.drawImage(bubbleSprite, bx - r, by - r, r * 2, r * 2);
+    ctx.globalAlpha = 1;
+  };
+  for (let i = 0; i < 18; i++) tankBubble(i, false);
+  for (const b of ballStack) if (clock >= b.at) drawBall(ctx, stackX(b.y), cy + 4);
+  for (let i = 0; i < 18; i++) tankBubble(i, true);
+  for (const b of ballsLeaving) { // the ball just shot floats up out of the tank and fades
+    ctx.globalAlpha = Math.max(0, 1 - b.t / 0.35);
+    drawBall(ctx, stackX(b.y), cy + 4 - b.t * 90);
+    ctx.globalAlpha = 1;
+  }
+  shineH(cy);
+
+  // fever meter: fills left to right as oranges are cleared
+  text('FEVER', 106, fy, 14, '#e6fbff');
+  const ms = 19 * (1 + 0.5 * multPop);
+  text(`×${multiplier(g)}`, 50, fy, ms, aquaText(fy, ms));
+  const start = x0 + 10, len = x1 - x0 - 20, seg = len / 25;
+  for (let i = 0; i < 25; i++) {
+    const fill = Math.max(0, Math.min(1, feverShown * 25 - i));
+    if (fill <= 0) continue;
+    const x = start + i * seg + 1.2, hue = 14 + i * 1.6, w = (seg - 2.4) * fill, top = fy - 14;
+    box(x, top, w, 28, Math.min(6, w / 2), `hsl(${hue} 90% 22%)`);
+    box(x + 0.8, top + 0.8, Math.max(0, w - 1.6), 26.4, Math.min(5.5, Math.max(0, w / 2 - 0.8)), gradient(ctx, 0, top, 0, top + 28, `hsl(${hue} 100% 80%)`, `hsl(${hue} 100% 56%)`, `hsl(${hue} 100% 40%)`, `hsl(${hue} 95% 28%)`));
+    if (w > 6) {
+      oval(ctx, x + w * 0.5, top + 7, w * 0.32, 2.6, '#ffffffa0');
+      disc(ctx, x + w * 0.22, top + 6, 1.1, '#ffffff');
+    }
+    const flash = feverLit[i] === undefined ? 0 : 1 - (clock - feverLit[i]) / 0.45;
+    if (flash > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      box(x - 3 * flash, top - 4 * flash, w + 6 * flash, 28 + 8 * flash, 6, `rgba(255,250,220,${0.75 * flash})`);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  if (feverShown > 0 && feverShown < 1) { // glow riding the front of the fill
+    const tx = start + feverShown * len, pulse = 0.6 + 0.4 * Math.sin(clock * 7);
+    ctx.globalCompositeOperation = 'lighter';
+    oval(ctx, tx, fy, 5, 18, `rgba(255,200,120,${0.35 * pulse})`);
+    oval(ctx, tx, fy, 2.4, 11, `rgba(255,255,230,${0.7 * pulse})`);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  for (const [at, label] of [[0.4, '×2'], [0.6, '×3'], [0.76, '×5'], [0.88, '×10']]) {
+    const tx = start + at * len;
+    box(tx - 1, fy - 17, 2, 34, 1, '#d8f6ff88');
+    text(label, tx - 16, fy, 14);
+  }
+  shineH(fy);
+  text(String(g.totalOrange - g.orangeHit), VW - 50, fy, 15, '#ffffff'); // in the orange orb at the end
+}
+
+function statusLine(who) {
   const effects = [g.guide && `Wise Eye ×${g.guide}`, g.fire && 'Fireball ready', g.ghosts && 'Spirit Return',
     g.wide && 'Big Basket', (g.gold || g.goldNow) && 'Golden Hour', g.spring && 'Springy Pegs ready',
     g.magnet && 'Orange Magnet ready'].filter(Boolean).join(' · ');
@@ -982,30 +1119,7 @@ function drawLauncher() {
   ctx.restore();
   badgeGlass(x, y, 40);
 
-  ctx.save(); // cannon: a chrome clamp on the ring, a short tapered barrel, flared muzzle at MUZZLE
-  ctx.translate(x, y);
-  ctx.rotate(-angle);
-  const brass = (w, ...extra) => gradient(ctx, -w, 0, w, 0, '#2a4258', '#8aa4b8', '#ffffff', '#d4e6f2', '#5f7a90', '#1c3044', ...extra);
-  const D = Math.PI / 2, s = 0.3;
-  path(ctx, brass(22), () => { ctx.arc(0, 0, RING_OUT + 3, D - s, D + s); ctx.arc(0, 0, RING_IN - 1, D + s * 1.25, D - s * 1.25, true); ctx.closePath(); });
-  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-  for (const a of [D - s * 0.7, D + s * 0.7]) disc(ctx, Math.cos(a) * (RING_OUT - 4), Math.sin(a) * (RING_OUT - 4), 1.6, '#fff6d0');
-  const barrel = () => { ctx.moveTo(-14, RING_OUT); ctx.lineTo(14, RING_OUT); ctx.lineTo(11.5, 81); ctx.lineTo(-11.5, 81); ctx.closePath(); };
-  path(ctx, INK, () => { ctx.moveTo(-16, RING_OUT - 1); ctx.lineTo(16, RING_OUT - 1); ctx.lineTo(13.3, 82); ctx.lineTo(-13.3, 82); ctx.closePath(); });
-  path(ctx, brass(14), barrel);
-  path(ctx, gradient(ctx, 0, RING_OUT, 0, 81, '#ffffff00', '#00000040'), barrel);
-  box(-13.5, 69, 27, 5, 2, brass(14), INK, 1.5);
-  for (const rx of [-7, 0, 7]) disc(ctx, rx, 71.5, 1.1, '#fff6d0');
-  box(-17, MUZZLE - 9, 34, 10, 5, brass(17), INK, 2);
-  oval(ctx, 0, MUZZLE + 0.5, 11, 3.4, '#0d0603');
-  oval(ctx, 0, MUZZLE - 0.3, 8.5, 2.3, g.fire ? '#ff7a1a' : '#2a1a10');
-  if (g.state === 'aim') { // breathing muzzle glow
-    ctx.globalCompositeOperation = 'lighter';
-    disc(ctx, 0, MUZZLE + 4, 11 + Math.sin(clock * 5) * 2.5, g.fire ? '#ff7a1a40' : '#ffd96a30');
-    disc(ctx, 0, MUZZLE + 3, 5, '#fff2b055');
-    ctx.globalCompositeOperation = 'source-over';
-  }
-  ctx.restore();
+  drawCannon(x, y, hue);
   const charge = powerCharge(), lit = charge > 0 || clock - powerAt < 2.5;
   ringName(CHARACTERS[g.power].power.toUpperCase(), x, y, RING_IN + 7, hue, lit);
   if (charge > 0) { // what's left, in a little dial at the top of the bubble
@@ -1014,6 +1128,85 @@ function drawLauncher() {
     disc(ctx, x, y - 31, 6.5, '#0a0418');
     text(String(charge), x, y - 31, 10, hsl(hue, 100, 90));
   }
+}
+
+// The cannon, mounted on the ring and swung round it by the aim. Chrome and tinted glass in the
+// Aero way: a rounded clamp with domed bolts, a chrome collar, a glass barrel in the ring's hue with
+// the next ball sitting inside it, and a flared chrome muzzle with a deep bore. Drawn barrel-down in
+// its own rotated frame; the chrome profiles run across the barrel so it reads as round.
+const CANNON_CHROME = ['#1b2c3c', '#5d7890', '#c9dceb', '#ffffff', '#e2eff8', '#8ea8bc', '#46627a', '#9fb8ca', '#22384c'];
+function drawCannon(x, y, hue) {
+  const across = (w, stops = CANNON_CHROME) => gradient(ctx, -w, 0, w, 0, ...stops);
+  const top = RING_OUT - 3, collar = RING_OUT + 2, lipY = MUZZLE - 9, rTop = 12.5, rLip = 10.5;
+  const taper = t => rTop + (rLip - rTop) * t; // barrel half-width from the collar (0) to the muzzle (1)
+  const body = () => { ctx.moveTo(-rTop, top); ctx.lineTo(rTop, top); ctx.lineTo(rLip, lipY + 2); ctx.lineTo(-rLip, lipY + 2); ctx.closePath(); };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-angle);
+
+  // soft shadow on the cabinet below: the whole silhouette, blurred, cast down-right
+  ctx.save();
+  ctx.shadowColor = '#02142899'; ctx.shadowBlur = 9;
+  ctx.shadowOffsetX = Math.cos(angle) * 2 + Math.sin(angle) * 4; ctx.shadowOffsetY = Math.cos(angle) * 4 - Math.sin(angle) * 2; // stays down-right as it swings
+  path(ctx, INK, () => { ctx.moveTo(-rTop - 1.8, top - 1); ctx.lineTo(rTop + 1.8, top - 1); ctx.lineTo(rLip + 2.5, lipY); ctx.lineTo(18.5, MUZZLE + 1); ctx.lineTo(-18.5, MUZZLE + 1); ctx.lineTo(-rLip - 2.5, lipY); ctx.closePath(); });
+  ctx.restore();
+
+  // the clamp: a band of chrome hugging the ring, rounded across its width, with two domed bolts
+  const D = Math.PI / 2, s = 0.32;
+  const clamp = () => { ctx.arc(0, 0, RING_OUT + 4, D - s, D + s); ctx.arc(0, 0, RING_IN - 2, D + s * 1.3, D - s * 1.3, true); ctx.closePath(); };
+  path(ctx, INK, () => { ctx.arc(0, 0, RING_OUT + 5.5, D - s - 0.02, D + s + 0.02); ctx.arc(0, 0, RING_IN - 3.5, D + s * 1.3 + 0.02, D - s * 1.3 - 0.02, true); ctx.closePath(); });
+  path(ctx, radial(ctx, 0, 0, RING_OUT + 4, '#1b2c3c', '#1b2c3c', '#6f8ba0', '#f4faff', '#9fb8ca', '#3a5468'), clamp);
+  path(ctx, across(26, ['#00000055', '#00000000', '#ffffff30', '#00000000', '#00000055']), clamp);
+  for (const a of [D - s * 0.72, D + s * 0.72]) {
+    const bx = Math.cos(a) * (RING_OUT - 3), by = Math.sin(a) * (RING_OUT - 3);
+    disc(ctx, bx, by, 3.2, INK);
+    disc(ctx, bx, by, 2.5, radial(ctx, bx - 0.9, by - 0.9, 2.6, '#ffffff', '#b9cfdf', '#3a5468'));
+  }
+
+  // dark outline, then the glass barrel: the next ball inside, tinted glass over it
+  path(ctx, INK, () => { ctx.moveTo(-rTop - 1.8, top - 1); ctx.lineTo(rTop + 1.8, top - 1); ctx.lineTo(rLip + 1.8, lipY + 3); ctx.lineTo(-rLip - 1.8, lipY + 3); ctx.closePath(); });
+  ctx.save();
+  ctx.beginPath(); body(); ctx.clip();
+  ctx.fillStyle = gradient(ctx, -rTop, 0, rTop, 0, hsl(hue, 85, 14), hsl(hue, 85, 30), hsl(hue, 80, 22), hsl(hue, 85, 12));
+  ctx.fillRect(-rTop, top, rTop * 2, lipY - top + 3);
+  if (g.state === 'aim' && g.ballsLeft > 0) drawBall(ctx, 0, lipY - 3, g.fire); // loaded
+  ctx.fillStyle = gradient(ctx, -rTop, 0, rTop, 0, hsl(hue, 100, 70, 0.55), hsl(hue, 95, 55, 0.18), hsl(hue, 95, 50, 0.1), hsl(hue, 95, 45, 0.35), hsl(hue, 100, 75, 0.6));
+  ctx.fillRect(-rTop, top, rTop * 2, lipY - top + 3);
+  ctx.fillStyle = gradient(ctx, 0, collar, 0, lipY, '#ffffff00', hsl(hue, 100, 80, 0.25)); // light pooling toward the muzzle
+  ctx.fillRect(-rTop, collar, rTop * 2, lipY - collar + 3);
+  ctx.restore();
+  // speculars running the length of the glass: a broad soft one, a hard thin one, a rim on the shadow side
+  path(ctx, gradient(ctx, -9, 0, -3, 0, '#ffffff00', '#ffffffa8', '#ffffff00'), () => { ctx.moveTo(-9.5, collar); ctx.lineTo(-3.5, collar); ctx.lineTo(-3, lipY); ctx.lineTo(-8, lipY); ctx.closePath(); });
+  box(-6.6, collar + 2, 1.6, lipY - collar - 4, 0.8, '#ffffffe0');
+  box(taper(0.5) - 3.2, collar + 3, 1.2, lipY - collar - 6, 0.6, hsl(hue, 100, 88, 0.55));
+
+  // chrome collar where the barrel meets the clamp: a short cylinder with a bright lip on each edge
+  box(-rTop - 2.5, top - 1, (rTop + 2.5) * 2, collar - top + 1, 3, across(rTop + 2.5), INK, 1.5);
+  box(-rTop - 1, top + 1, (rTop + 1) * 2, 1.4, 0.7, '#ffffffb0');
+  box(-rTop - 1, collar - 1.6, (rTop + 1) * 2, 1, 0.5, '#00000045');
+
+  // the muzzle: a flared chrome band with a rolled lip (a torus seen from the side) and the bore
+  const mw = 17.5;
+  path(ctx, INK, () => { ctx.moveTo(-rLip - 2.5, lipY - 1.5); ctx.lineTo(rLip + 2.5, lipY - 1.5); ctx.lineTo(mw + 1.5, MUZZLE - 1); ctx.lineTo(-mw - 1.5, MUZZLE - 1); ctx.closePath(); });
+  path(ctx, across(mw), () => { ctx.moveTo(-rLip - 1.2, lipY); ctx.lineTo(rLip + 1.2, lipY); ctx.lineTo(mw, MUZZLE - 1.5); ctx.lineTo(-mw, MUZZLE - 1.5); ctx.closePath(); });
+  path(ctx, gradient(ctx, 0, lipY, 0, MUZZLE, '#ffffff40', '#00000000', '#00000030'), () => { ctx.moveTo(-rLip - 1.2, lipY); ctx.lineTo(rLip + 1.2, lipY); ctx.lineTo(mw, MUZZLE - 1.5); ctx.lineTo(-mw, MUZZLE - 1.5); ctx.closePath(); });
+  for (const [w, col] of [[5.5, INK], [4, '#3a5468'], [2.6, '#cfe2ee'], [1.2, '#ffffff']]) { // the rolled lip
+    ctx.strokeStyle = col; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.ellipse(0, MUZZLE, mw - 1, 4.2, 0, 0, Math.PI); ctx.stroke();
+  }
+  ctx.strokeStyle = '#ffffffd0'; ctx.lineWidth = 1.1; // highlight round the far side of the lip
+  ctx.beginPath(); ctx.ellipse(0, MUZZLE, mw - 1, 4.2, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+  path(ctx, radial(ctx, 0, MUZZLE + 1, 13, '#000000', '#0a0418', hsl(hue, 70, 18)), () => ctx.ellipse(0, MUZZLE + 0.4, mw - 4.5, 2.9, 0, 0, 7)); // the bore
+  if (g.fire) path(ctx, '#ff7a1acc', () => ctx.ellipse(0, MUZZLE + 0.6, mw - 9, 1.6, 0, 0, 7));
+  box(-mw + 3, lipY + 3, 2, MUZZLE - lipY - 7, 1, '#ffffffb0'); // a glint down the flare
+
+  if (g.state === 'aim') { // breathing muzzle glow
+    ctx.globalCompositeOperation = 'lighter';
+    disc(ctx, 0, MUZZLE + 5, 12 + Math.sin(clock * 5) * 2.5, g.fire ? '#ff7a1a40' : hsl(hue, 100, 75, 0.2));
+    disc(ctx, 0, MUZZLE + 3, 5, '#fff2b044');
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
 }
 
 // The power's name lettered round the top of the ring: dim when idle, lit and glowing while the
@@ -1436,7 +1629,7 @@ function drawSpinner(s) {
 // Drawn last, over the board: a shot's total flies from the board into the score plate.
 function drawFlyers() {
   for (const f of flyers) {
-    const k = Math.min(f.t / 0.75, 1), e = k * k * (3 - 2 * k), fx = FX + W / 2 + (230 - FX - W / 2) * e, fy = FY + 300 + (63 - FY - 300) * e - Math.sin(k * Math.PI) * 60;
+    const k = Math.min(f.t / 0.75, 1), e = k * k * (3 - 2 * k), fx = FX + W / 2 + (plateXs()[0] + 120 - FX - W / 2) * e, fy = FY + 300 + (63 - FY - 300) * e - Math.sin(k * Math.PI) * 60;
     const size = 40 - 22 * e;
     ctx.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
     text(`+${f.points.toLocaleString()}`, fx, fy, size, goldText(fy, size));
@@ -1728,7 +1921,8 @@ muteLabel();
 who();
 // The board is sized to the window minus the button row, which can wrap onto two lines.
 new ResizeObserver(([e]) => document.body.style.setProperty('--nav', e.target.offsetHeight + 'px')).observe(document.querySelector('nav'));
-paintFrame();
+relayout();
+portrait.addEventListener('change', relayout);
 load();
 requestAnimationFrame(frame);
 // No name yet (only the built-in Guest): ask for one before the first shot. Guest still works.
