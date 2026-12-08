@@ -301,3 +301,8 @@ const SOUNDS = {
   won: () => [0, 4, 7, 12].forEach(n => tone(note(n + 12), { at: 0.1, len: 1.2, type: 'triangle', vol: 0.3 })),
   lost: () => [7, 3, 0, -5].forEach((n, i) => tone(note(n), { at: i * 0.18, len: 0.35, type: 'triangle' })),
 };
+
+// A score counter's tick: a short bright click that climbs in pitch as the count nears its total.
+function tickSound(progress = 0) {
+  tone(1500 + 900 * progress, { len: 0.035, type: 'triangle', vol: 0.22, to: 1300 + 900 * progress });
+}

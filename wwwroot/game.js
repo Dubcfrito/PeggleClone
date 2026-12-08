@@ -535,7 +535,7 @@ function step(g) {
       g.message = 'Free ball!';
       if (g.shotHits >= SKILL_HITS) style(g, 'skill', ball.x, BUCKET_Y);
       if (ball.sick) style(g, 'sick', ball.x, BUCKET_Y);
-      g.events.push({ type: 'bucket', x: ball.x, y: BUCKET_Y });
+      g.events.push({ type: 'bucket', x: ball.x, y: BUCKET_Y, vx: ball.vx, vy: ball.vy });
       g.balls.splice(g.balls.indexOf(ball), 1);
     } else if (ball.y > H + BALL_R && g.ghosts && ball.age <= 30) {
       g.ghosts--;

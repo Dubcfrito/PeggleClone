@@ -69,10 +69,12 @@
   #end[open]::backdrop { animation: fade .4s; }
   @keyframes pop { from { transform: scale(.6) rotate(-3deg); opacity: 0; } }
   @keyframes fade { from { opacity: 0; } }
-  #endTitle { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-weight: 800; font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .02em; transform: rotate(-2deg);
+  /* Glossy title: gradient fill with a soft outline built from blurred drop-shadows (a text-stroke
+     on clipped text, a hard offset shadow and a tilt all rendered jagged). */
+  #endTitle { font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif; font-weight: 800; font-size: 44px; line-height: 1; margin: 2px 0 6px; letter-spacing: .01em;
               background: linear-gradient(#ffffff, #e8fdff 45%, #7fe0ff 55%, #2ba6e8); -webkit-background-clip: text; background-clip: text; color: transparent;
-              -webkit-text-stroke: 1.5px #0a3a6a; filter: drop-shadow(0 3px 0 #0a3a6a) drop-shadow(0 0 14px #ffffffcc); text-shadow: none; }
-  #end.lost #endTitle { background-image: linear-gradient(#ffffff, #dfe8ef 50%, #8aa4b8); filter: drop-shadow(0 3px 0 #33475a) drop-shadow(0 0 12px #ffffff99); }
+              filter: drop-shadow(0 0 .7px #0a3a6a) drop-shadow(0 0 .7px #0a3a6a) drop-shadow(0 2px 2px #0a3a6acc) drop-shadow(0 0 12px #ffffffaa); text-shadow: none; }
+  #end.lost #endTitle { background-image: linear-gradient(#ffffff, #dfe8ef 50%, #8aa4b8); filter: drop-shadow(0 0 .7px #33475a) drop-shadow(0 0 .7px #33475a) drop-shadow(0 2px 2px #33475acc) drop-shadow(0 0 12px #ffffff99); }
   #end #rank { display: inline-block; padding: 4px 26px; margin: 2px 0; border-radius: 6px; font-size: 18px;
                background: linear-gradient(#ffffff90, #ffffff20 48%, #ffffff00 52%), linear-gradient(#b2f06a, #4cbb2c 55%, #217a14); box-shadow: inset 0 0 0 1.5px #ffffffa0, 0 3px 0 #155a10;
                clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%); }
@@ -155,7 +157,8 @@
 </dialog>
 
 <dialog id="players">
-  <h2>Players</h2>
+  <h2 id="ptitle">Players</h2>
+  <p id="pwelcome" hidden>Pick a name so your scores show up on the scoreboard.</p>
   <ul id="plist"></ul>
   <p><input id="pname" maxlength="14" placeholder="New player name" aria-label="New player name"> <button id="padd">Add</button></p>
   <button id="pclose">Done</button>
@@ -191,7 +194,7 @@ canvas.width = Math.round(1000 * DPR);
 canvas.height = Math.round(766 * DPR);
 const scenery = hiCanvas(W, H);
 
-let g, mode, seed, angle = 0, ended, best = 0, popups = [], sparks = [], clock = 0;
+let g, mode, seed, angle = 0, ended, best = 0, bestName = '', popups = [], sparks = [], clock = 0;
 // Animation-only state: when each peg was lit, lit pegs popping out, hit rings, ball trails, shake.
 let litAt = new Map(), pops = [], rings = [], trails = new Map(), shake = 0, typeSeen = new WeakMap(), bolts = [], powerAt = -99;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -203,9 +206,9 @@ let shownAngle = 0;
 // Close-up on the last orange peg: camera (zoom, centre), how long it holds, the ball it follows.
 let cam = { z: 1, x: W / 2, y: H / 2 }, closeUntil = -1, focusUntil = -1, focusAt = null, closeBall = null, closePeg = null, timeScale = 1;
 // Explosions, style-shot banners, flashes on the fever holes, confetti out of a hole.
-let booms = [], banners = [], holeFlash = [], confetti = [], endAt = 0, nextCheer = 0;
+let booms = [], banners = [], holeFlash = [], confetti = [], endAt = 0, nextCheer = 0, warnedLeft = null, sinkers = [];
 // When the fever rainbow started being painted on (0 = not yet); it is drawn left to right.
-let rainbowAt = 0;
+let rainbowAt = 0, rainbowScore = 0, rainbowTick = 0;
 const RAINBOW_DRAW = 1.4;
 // Floating light motes drifting up through the board.
 const motes = Array.from({ length: 34 }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 1.8,
@@ -312,9 +315,12 @@ async function start() {
   feverShown = 0; feverLit = []; ballStack = []; ballsLeaving = []; lastMult = 1; multPop = 0; lastCount = null; countPop = 0;
   barTop = 640; shownScore = 0; lastScore = 0; scorePop = 0; flyers = [];
   shownAngle = 0; cam = { z: 1, x: W / 2, y: H / 2 }; closeUntil = focusUntil = -1; focusAt = closeBall = null; timeScale = 1;
-  booms = []; banners = []; holeFlash = []; confetti = []; rainbowAt = 0;
-  best = 0;
-  api(`scores?board=${board()}&power=${g.power}`).then(r => { if (id === loadId) best = myBest(r.level); }).catch(() => {});
+  booms = []; banners = []; holeFlash = []; confetti = []; rainbowAt = 0; rainbowScore = 0;
+  warnedLeft = null; sinkers = [];
+  best = 0; bestName = '';
+  // The plate shows this level's high score (this character) and who holds it.
+  const setTop = rows => { const top = rows?.[0]; best = top?.score ?? 0; bestName = top?.player ?? ''; };
+  api(`scores?board=${board()}&power=${g.power}`).then(r => { if (id === loadId) setTop(r.level); }).catch(() => {});
 }
 
 function go(query) {
@@ -330,7 +336,8 @@ async function finish() {
   ended = true;
   let standing = null;
   try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won', power: g.power }); } catch {}
-  best = Math.max(best, g.score);
+  if (standing?.level?.length) { best = standing.level[0].score; bestName = standing.level[0].player; }
+  else if (g.score > best) { best = g.score; bestName = db.current; }
   if (mode === 'challenge' && g.state === 'won') {
     try { localStorage.setItem('pegfall:challenge', Math.max(progress(), +seed + 1)); } catch {}
   }
@@ -351,7 +358,10 @@ async function finish() {
   $('best').textContent = standing
     ? `${db.current}'s best here: ${myBest(standing.level).toLocaleString()} (rank ${place} of ${standing.level.length})`
     : 'Score not saved: server unreachable';
-  $('next').textContent = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'New level';
+  // The green button is the obvious next move: a new level after a win, another go after a loss.
+  const newLevel = mode === 'challenge' && g.state === 'won' ? 'Next challenge' : 'New level';
+  $('next').textContent = g.state === 'won' ? newLevel : 'Replay';
+  $('again').textContent = g.state === 'won' ? 'Replay this level' : newLevel;
   $('share').textContent = 'Share score';
   $('hero').width = $('hero').height = Math.round(120 * DPR);
   const hero = scaled2d($('hero'));
@@ -363,9 +373,11 @@ async function finish() {
 // The total ticks up from zero when the results open.
 function countUp(el, to) {
   const t0 = performance.now();
+  let lastTick = -1;
   const tickUp = now => {
     const k = Math.min(1, (now - t0) / 1200);
     el.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString();
+    if (to && k < 1 && now - lastTick > 45) { tickSound(k); lastTick = now; } // a click every ~45ms while it counts
     if (k < 1) requestAnimationFrame(tickUp);
   };
   requestAnimationFrame(tickUp);
@@ -442,15 +454,16 @@ function explode(x, y, s = 1) {
 const banner2 = (text, sub, color) => banners.push({ text, sub, color, age: 0, slot: banners.length });
 
 // Confetti out of a fever hole: paper shot up out of the mouth, tumbling as it falls back.
-function burstConfetti(x, y, n) {
+// It's the hole's own colours, fired nearly straight up like a fountain.
+function burstConfetti(x, y, n, [h1, h2] = [0, 360]) {
   if (calm.matches) return;
   for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.15, v = 420 + Math.random() * 540;
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 0.22, v = 480 + Math.random() * 520;
     confetti.push({
-      x: x + (Math.random() - 0.5) * 54, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      x: x + (Math.random() - 0.5) * 40, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
       w: 5 + Math.random() * 6, h: 8 + Math.random() * 7,
       rot: Math.random() * 7, spin: (Math.random() - 0.5) * 18, sway: Math.random() * 7,
-      color: `hsl(${Math.random() * 360} 95% ${58 + Math.random() * 22}%)`, age: 0, life: 2.4 + Math.random() * 1.4,
+      color: `hsl(${h1 + (h2 - h1) * Math.random()} 95% ${55 + Math.random() * 30}%)`, age: 0, life: 2.4 + Math.random() * 1.4,
     });
   }
 }
@@ -509,7 +522,7 @@ function handleEvents() {
     if (e.type === 'freeball') banner2('FREE BALL!', '25k · 75k · 125k shot', '#8dff6a');
     if (e.type === 'hole') {
       explode(e.x, H - 24, 1.8);
-      burstConfetti((e.hole + 0.5) * HOLE_W, postY(g) + 10, e.clear ? 170 : e.points >= 100000 ? 130 : 90);
+      burstConfetti((e.hole + 0.5) * HOLE_W, postY(g) + 10, e.clear ? 170 : e.points >= 100000 ? 130 : 90, HOLE_HUES[e.points]);
       holeFlash[e.hole] = clock;
       banner2(e.clear ? 'CLEAN SWEEP!' : 'FEVER HOLE', `+${e.points.toLocaleString()}`, e.points >= 100000 ? '#ffd84a' : '#ff9fe0');
     }
@@ -519,6 +532,9 @@ function handleEvents() {
       if (e.p) litAt.set(e.p, clock);
     }
     if (!calm.matches) shake = Math.max(shake, { power: 5, bucket: 4, fever: 9, spinlose: 7, hole: 10, freeball: 3 }[e.type] || 0);
+    // The catch removes the ball at the rim; a stand-in keeps falling into the basket, drawn between
+    // its back and front passes, so it visibly drops in behind the front glass.
+    if (e.type === 'bucket') sinkers.push({ off: e.x - bucketX(g), y: e.y, vx: (e.vx ?? 0) * 0.3, vy: Math.max(e.vy ?? 0, 160), age: 0 });
     if (['hit', 'power', 'bucket', 'fever', 'spinwin'].includes(e.type)) {
       const n = e.type === 'hit' ? 5 : 30;
       for (let i = 0; i < n; i++) {
@@ -810,7 +826,7 @@ function drawStrip() {
 }
 
 function drawFrame() {
-  for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, `BEST · ${db.current}`.toUpperCase(), best, 0]]) {
+  for (const [x, label, value, pop] of [[110, 'SCORE', Math.round(shownScore), scorePop], [710, (bestName ? `HIGH SCORE · ${bestName}` : 'HIGH SCORE').toUpperCase(), best, 0]]) {
     text(label, x + 24, PLATE_Y + 16, 13, '#bff4ff', 'left');
     const size = 24 * (1 + 0.18 * pop);
     if (pop > 0) { ctx.globalCompositeOperation = 'lighter'; oval(ctx, x + 112, PLATE_Y + 35, 70, 16, `rgba(255,210,90,${0.35 * pop})`); ctx.globalCompositeOperation = 'source-over'; }
@@ -1147,6 +1163,17 @@ function drawField() {
       drawBall(ctx, b.x, b.y, false);
     }
   }
+  if (sinkers.length) { // caught balls sinking into the basket: clipped at its floor, dimming as they go deep
+    const bx = bucketX(g), half = bucketWidth(g) / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx - half - RAMP_W, BUCKET_Y - 40, (half + RAMP_W) * 2, 40 + RAMP_H - 3); ctx.clip();
+    for (const s of sinkers) {
+      const x = Math.max(bx - half + BALL_R * 0.6, Math.min(bx + half - BALL_R * 0.6, bx + s.off));
+      ctx.globalAlpha = Math.max(0, 1 - (s.y - BUCKET_Y) / (RAMP_H + BALL_R)) * 0.6 + 0.4;
+      drawBall(ctx, x, s.y, false);
+    }
+    ctx.restore();
+  }
   ctx.globalCompositeOperation = 'lighter';
   for (const bolt of bolts) { // Chain Lightning
     const k = 1 - bolt.age / 0.45, flick = Math.random() < 0.5 ? 1 : 0.7;
@@ -1239,6 +1266,11 @@ function drawField() {
       disc(ctx, hx, hy, 60, radial(ctx, hx, hy, 60, 'rgba(255,255,255,0.45)', 'rgba(255,240,200,0.15)', 'rgba(255,220,160,0)'));
       ctx.globalCompositeOperation = 'source-over';
     }
+    const fade = Math.min(1, (clock - rainbowAt) / 0.3), size = 56; // the total, counting up under the arc
+    ctx.globalAlpha = fade;
+    text('SCORE', W / 2, 400, 20, '#fff8e0');
+    text(Math.round(rainbowScore).toLocaleString(), W / 2, 442, size * (0.9 + 0.1 * fade), goldText(442, size));
+    ctx.globalAlpha = 1;
   } else rainbowAt = 0;
   if (g.spin) drawSpinner(g.spin);
   if (g.state === 'aim' && !g.shots.length && (coarse.matches || touched))
@@ -1297,9 +1329,8 @@ function drawHoles(front) {
     ctx.restore();
   }
   for (let i = 0; i < 5; i++) { // the prize on a plate that rides over the domes' feet
-    const { value, h1, big, flash, cx } = hole(i), size = big ? 22 : 19, ly = H - 15, w = big ? 112 : 96;
-    box(cx - w / 2, ly - 14, w, 28, 14, `hsl(${h1} 60% ${10 + 20 * flash}%)`, big ? '#ffd765' : `hsl(${h1} 90% 70%)`, 2);
-    text(value.toLocaleString(), cx, ly + 1, size, big ? goldText(ly, size) : '#ffffff');
+    const { value, h1, big, flash, cx } = hole(i), size = (big ? 26 : 22) * (1 + 0.15 * flash), ly = H - 15, w = big ? 112 : 96;
+    text(value.toLocaleString(), cx, ly + 1, size, big ? goldText(ly, size) : `hsl(${h1} 90% ${84 + 16 * flash}%)`);
     if (big) for (let k = 0; k < 3; k++) { // twinkles over the jackpot
       const a = clock * 1.3 + k * 2.1, sx = cx + Math.cos(a) * (w / 2 - 6), sy = ly + Math.sin(a * 1.7) * 14, tw = 0.5 + 0.5 * Math.sin(clock * 6 + k);
       ctx.globalCompositeOperation = 'lighter';
@@ -1478,6 +1509,21 @@ function animate(dt) {
   cam.y += (ty - cam.y) * panRate;
   for (const b of booms) b.age += dt;
   booms = booms.filter(b => b.age < 0.5);
+  // Running low: once the board settles back to aiming (and the camera has pulled out), call out
+  // the last two balls. A free ball back up to 2 calls it again.
+  if (g.state === 'aim' && g.ballsLeft <= 2 && g.ballsLeft !== warnedLeft && cam.z < 1.1) {
+    warnedLeft = g.ballsLeft;
+    if (g.ballsLeft === 2) banner2('2 BALLS LEFT!', 'make them count', '#ffb43a');
+    if (g.ballsLeft === 1) banner2('1 BALL LEFT!', 'last chance', '#ff5a3a');
+  }
+  for (const s of sinkers) { s.age += dt; s.vy += 850 * dt; s.y += s.vy * dt; s.off += s.vx * dt; }
+  sinkers = sinkers.filter(s => s.y < BUCKET_Y + RAMP_H + BALL_R && s.age < 0.6);
+  if (g.fever && rainbowAt) { // the rainbow's score: 0 up to the total in about 1.2s, then it chases new points
+    if (rainbowScore < g.score) {
+      rainbowScore = Math.min(g.score, rainbowScore + Math.max(g.score / 1.2, (g.score - rainbowScore) * 4) * dt);
+      if (clock - rainbowTick > 0.045) { tickSound(rainbowScore / g.score); rainbowTick = clock; }
+    }
+  } else rainbowScore = 0;
   for (const b of banners) b.age += dt;
   banners = banners.filter(b => b.age < 1.6);
   banners.forEach((b, i) => { b.slot = Math.min(b.slot, i); });
@@ -1607,6 +1653,7 @@ function addPlayer() {
   db.current = name;
   $('pname').value = '';
   persist(); who(); start(); listPlayers();
+  if (!$('pwelcome').hidden) $('players').close(); // the first-visit prompt is done once there's a name
 }
 const who = () => { $('who').textContent = `Player: ${db.current}`; };
 function rows(ol, items) {
@@ -1662,8 +1709,10 @@ $('daily').onclick = () => go('?daily=' + today());
 const randomLevel = () => go('?level=' + newSeed());
 $('random').onclick = randomLevel;
 $('challenge').onclick = () => go('?challenge=' + progress());
-$('next').onclick = () => mode === 'challenge' && g.state === 'won' ? go('?challenge=' + (+seed + 1)) : randomLevel();
-$('retry').onclick = $('again').onclick = start;
+const newLevel = () => mode === 'challenge' && g.state === 'won' ? go('?challenge=' + (+seed + 1)) : randomLevel();
+$('next').onclick = () => g.state === 'won' ? newLevel() : start();
+$('again').onclick = () => g.state === 'won' ? start() : newLevel();
+$('retry').onclick = start;
 $('share').onclick = share;
 onpopstate = load;
 muteLabel();
@@ -1673,6 +1722,18 @@ new ResizeObserver(([e]) => document.body.style.setProperty('--nav', e.target.of
 paintFrame();
 load();
 requestAnimationFrame(frame);
+// No name yet (only the built-in Guest): ask for one before the first shot. Guest still works.
+if (db.players.length === 1 && db.current === 'Guest') {
+  $('ptitle').textContent = 'What’s your name?';
+  $('pwelcome').hidden = false;
+  $('pclose').textContent = 'Play as Guest';
+  $('players').addEventListener('close', () => {
+    $('ptitle').textContent = 'Players'; $('pwelcome').hidden = true; $('pclose').textContent = 'Done';
+  }, { once: true });
+  listPlayers();
+  $('players').showModal();
+  $('pname').focus();
+}
 </script>
 </body>
 </html>
