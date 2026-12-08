@@ -550,7 +550,7 @@ for (const a of [-0.8, -0.2, 0.3, 0.9]) {
 }
 
 assert(G.shareText(play('x', angles), 'Daily', 'u').includes('pts'));
-console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://study.wyattlotz.com/?daily=2026-12-06'));
+console.log(G.shareText(play('x', angles), 'Daily 2026-12-06 · Wyatt', 'https://pegfall.wyattlotz.com/?daily=2026-12-06'));
 console.log('ok');
 // The lid: a plain ball dropped into the mouth is caught; a fireball, or any ball during
 // Spirit Return, bounces off the lid instead.

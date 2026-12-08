@@ -13,7 +13,7 @@
 <meta name="description" content="Aim, shoot and clear the orange pegs. A new daily board every day, endless challenges and a shared scoreboard.">
 <meta property="og:title" content="Pegfall">
 <meta property="og:description" content="Aim, shoot and clear the orange pegs. A new daily board every day.">
-<meta property="og:image" content="https://study.wyattlotz.com/icon-512.png">
+<meta property="og:image" content="https://pegfall.wyattlotz.com/icon-512.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <link rel="preload" href="fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -343,7 +343,9 @@ async function finish() {
   }
   try { localStorage.setItem(PLAYED, JSON.stringify([board(), ...played().filter(b => b !== board())].slice(0, 300))); } catch {}
   if (mode === 'daily' && seed === today()) try { localStorage.setItem(DAILY_DONE, today()); } catch {}
-  const url = `${location.origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}${playAs ? `&as=${playAs}` : ''}`;
+  // Shared links always use the public name (study.wyattlotz.com still serves the same game).
+  const origin = location.hostname.endsWith('wyattlotz.com') ? 'https://pegfall.wyattlotz.com' : location.origin;
+  const url = `${origin}${location.pathname}?${mode}=${encodeURIComponent(seed)}${playAs ? `&as=${playAs}` : ''}`;
   shareMessage = shareText(g, `${title()} (${db.current})`, url);
   $('end').className = g.state;
   $('endTitle').textContent = g.state === 'won' ? 'Level Cleared!' : 'Out of Balls';
