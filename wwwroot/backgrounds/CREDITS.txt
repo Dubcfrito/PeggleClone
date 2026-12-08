@@ -1,4 +1,12 @@
-Backgrounds (wwwroot/backgrounds/aeroN.jpg)
+Backgrounds (wwwroot/backgrounds/paintedN.jpg)
+
+painted1.jpg - painted18.jpg  (in use since 2026-12-07)
+  Frutiger Aero paintings supplied by the site owner (Wyatt), generated with Google Gemini as
+  three 3x2 sheets. Each panel was cut out, trimmed of its painted frame, upscaled 2x (Lanczos)
+  and re-encoded as JPEG. Sheets 1-3 give painted1-6, 7-12, 13-18 (left to right, top row first).
+
+The photo set below (aeroN.jpg) now lives in backgrounds/photos/ and is not in the rotation.
+
 
 A level picks one of these at random from its seed. The page scales it to cover the
 800x600 board, softens and tints it, so the pegs stay readable over anything.

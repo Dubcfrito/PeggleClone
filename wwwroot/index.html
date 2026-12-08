@@ -280,10 +280,10 @@ const api = async (path, body) => {
 };
 const myBest = rows => rows.find(r => r.player === db.current)?.score ?? 0;
 
-// Drawn scenery shows at once; backgrounds/aero1.jpg to aero8.jpg replace it when present: openly licensed
-// sky, water and aurora photos for the Frutiger Aero look (sources in backgrounds/CREDITS.txt; the
-// earlier painting set is kept in backgrounds/classic/).
-const BACKGROUND_COUNT = 8;
+// Drawn scenery shows at once; backgrounds/painted1.jpg to painted18.jpg replace it when present:
+// Wyatt's Frutiger Aero paintings, cut from three 3x2 sheets (backgrounds/CREDITS.txt). The earlier
+// photo set is in backgrounds/photos/, the first painting set in backgrounds/classic/.
+const BACKGROUND_COUNT = 18;
 let sceneryFor = '';
 function loadScenery() {
   const id = sceneryFor = `art-${mode}${seed}`, c = scaled2d(scenery), rng = makeRng(id);
@@ -292,14 +292,15 @@ function loadScenery() {
   img.onload = () => {
     if (sceneryFor !== id) return; // a newer level started while loading
     const scale = Math.max(W / img.width, H / img.height); // cover, centred
-    // Soft focus and a deep-teal wash: the photo reads as depth behind the board and the pegs stay crisp.
-    c.filter = 'blur(1.6px) saturate(1.15)';
+    // A touch of soft focus and a deep-teal wash: the painting reads as depth behind the board and
+    // the pegs stay crisp over its brightest skies.
+    c.filter = 'blur(1.2px) saturate(1.1)'; // light blur hides the 2x upscale
     c.drawImage(img, (W - img.width * scale) / 2, (H - img.height * scale) / 2, img.width * scale, img.height * scale);
     c.filter = 'none';
-    c.fillStyle = '#04284c2e';
+    c.fillStyle = '#04284c3a';
     c.fillRect(0, 0, W, H);
   };
-  img.src = `backgrounds/aero${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`; // new names: the edge caches .jpg for hours
+  img.src = `backgrounds/painted${1 + Math.floor(rng() * BACKGROUND_COUNT)}.jpg`; // new names: the edge caches .jpg for hours
 }
 
 let loadId = 0, loadMsg = 'Loading…';
