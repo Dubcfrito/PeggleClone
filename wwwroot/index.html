@@ -41,6 +41,9 @@
         overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 4px 12px 14px; margin-bottom: -10px; }
   nav::-webkit-scrollbar { display: none; }
   nav button { flex: none; white-space: nowrap; }
+  #baby { font-size: 18px; padding-left: 14px; padding-right: 14px; }
+  #baby[aria-pressed="false"] { filter: saturate(.3) brightness(.75); }
+  #baby[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #fff6c0, inset 0 0 0 3px #ffd84a, 0 4px 0 #2a1204, 0 0 0 3px #ffd84a88; }
   /* Aqua gel buttons: a glassy blue pill with a hard white shine on its top half and a glow pooling at the bottom.
      .go is the green gel, for the one main thing to do next. */
   button { --gel: #5fd4ff, #1d92e0 55%, #0a5bb0; --rim: #0a3a6a;
@@ -146,6 +149,7 @@
   <button id="who"></button>
   <button id="board">Scoreboard</button>
   <button id="levels">All levels</button>
+  <button id="baby" aria-pressed="false" title="Baby Mode: the aim line runs all the way to the first hit, without fading. Scores get a 👶" aria-label="Baby Mode">👶</button>
   <button id="mute"></button>
   <button id="full" hidden>Full screen</button>
 </nav>
@@ -348,7 +352,7 @@ let shareMessage = '';
 async function finish() {
   ended = true;
   let standing = null;
-  try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won', power: g.power }); } catch {}
+  try { standing = await api('scores', { player: db.current, board: board(), score: g.score, won: g.state === 'won', power: g.power, baby: !!g.babyUsed }); } catch {}
   if (standing?.level?.length) { best = standing.level[0].score; bestName = standing.level[0].player; }
   else if (g.score > best) { best = g.score; bestName = db.current; }
   if (mode === 'challenge' && g.state === 'won') {
@@ -440,8 +444,8 @@ canvas.onpointermove = e => {
   if (touch.moved) angle = clamp(touch.from + (e.clientX - touch.x) * 0.005); // per screen pixel, so fine aim is easy on any size
 };
 canvas.onpointerup = e => {
-  if (e.pointerType === 'mouse') { if (e.button === 0) shoot(g, shownAngle); return; }
-  if (touch && e.pointerId === touch.id && !touch.moved && performance.now() - touch.t < 450) shoot(g, shownAngle);
+  if (e.pointerType === 'mouse') { if (e.button === 0) fire(); return; }
+  if (touch && e.pointerId === touch.id && !touch.moved && performance.now() - touch.t < 450) fire();
   touch = null;
 };
 canvas.onpointercancel = () => { touch = null; };
@@ -451,7 +455,7 @@ const buzz = type => { if (touched && BUZZ[type] && navigator.vibrate) try { nav
 canvas.onkeydown = e => {
   const turn = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (turn) angle = clamp(angle + turn * (e.shiftKey ? 0.005 : 0.03));
-  else if (e.key === ' ') { unlockAudio(); shoot(g, shownAngle); }
+  else if (e.key === ' ') { unlockAudio(); fire(); }
   else return;
   e.preventDefault();
 };
@@ -1261,9 +1265,10 @@ function drawField() {
 
   if (g.state === 'aim') { // aim guide: a short way along the shot (AIM_REACH), or with Wise Eye
     shownAngle = angle;    // to the first bounce and a little past it
+    // Baby Mode: the whole way to the first hit (and past it with Wise Eye), at full strength.
     const wise = g.guide > 0, path = predictPath(g, shownAngle, 1, undefined, wise ? WISE_TAIL : 1);
     let pts = path.pts;
-    if (!wise) for (let i = 1, run = 0; i < pts.length; i++)
+    if (!wise && !babyMode) for (let i = 1, run = 0; i < pts.length; i++)
       if ((run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])) > AIM_REACH) { pts = pts.slice(0, i); break; }
     const bounces = path.bounces.filter(i => i < pts.length);
     // Glowing dots evenly spaced by distance (so the path never cuts a corner), marching outward.
@@ -1273,7 +1278,7 @@ function drawField() {
       along += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       if (along < next) continue;
       next = along + gap;
-      const fade = 1 - 0.75 * i / pts.length, [x, y] = pts[i], r = (wise ? 4 : 3.4) * (1 - 0.4 * i / pts.length);
+      const fade = babyMode ? 1 : 1 - 0.75 * i / pts.length, [x, y] = pts[i], r = (wise ? 4 : 3.4) * (babyMode ? 1 : 1 - 0.4 * i / pts.length);
       ctx.globalCompositeOperation = 'lighter';
       disc(ctx, x, y, r * 2.4, wise ? `rgba(255,190,60,${0.22 * fade})` : `rgba(150,210,255,${0.2 * fade})`);
       ctx.globalCompositeOperation = 'source-over';
@@ -1860,6 +1865,7 @@ function addPlayer() {
   if (!$('pwelcome').hidden) $('players').close(); // the first-visit prompt is done once there's a name
 }
 const who = () => { $('who').textContent = `Player: ${db.current}`; };
+const scoreText = x => `${x.baby ? '👶 ' : ''}${x.score.toLocaleString()}`; // a score set with Baby Mode wears a 👶
 function rows(ol, items) {
   ol.replaceChildren(...items.map(([a, b, me]) => {
     const li = document.createElement('li'), l = document.createElement('span'), r = document.createElement('span');
@@ -1878,8 +1884,8 @@ async function showScores() {
   $('scores').showModal();
   try {
     const r = await api(`scores?board=${board()}${g ? `&power=${g.power}` : ''}`);
-    rows($('sbLevel'), r.level.map((x, i) => [`${i + 1}. ${x.player}`, x.score.toLocaleString(), x.player === db.current]));
-    rows($('sbAll'), r.allTime.map((x, i) => [`${i + 1}. ${x.player} · ${boardName(x.board)}`, x.score.toLocaleString(), x.player === db.current]));
+    rows($('sbLevel'), r.level.map((x, i) => [`${i + 1}. ${x.player}`, scoreText(x), x.player === db.current]));
+    rows($('sbAll'), r.allTime.map((x, i) => [`${i + 1}. ${x.player} · ${boardName(x.board)}`, scoreText(x), x.player === db.current]));
   } catch { $('sbLevel').textContent = 'Cannot reach the server.'; }
 }
 $('who').onclick = () => { listPlayers(); $('players').showModal(); };
@@ -1908,6 +1914,13 @@ if (document.fullscreenEnabled) {
 $('sclose').onclick = () => $('scores').close();
 
 const muteLabel = () => { $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
+// Baby Mode: remembered in this browser; any shot fired with it on marks that game's score.
+let babyMode = false;
+try { babyMode = localStorage.getItem('pegfall:baby') === '1'; } catch {}
+const babyLabel = () => $('baby').setAttribute('aria-pressed', babyMode);
+babyLabel();
+$('baby').onclick = () => { babyMode = !babyMode; try { localStorage.setItem('pegfall:baby', babyMode ? '1' : '0'); } catch {} babyLabel(); };
+function fire() { if (g && shoot(g, shownAngle) && babyMode) g.babyUsed = true; }
 $('mute').onclick = () => { unlockAudio(); toggleMute(); muteLabel(); };
 $('daily').onclick = () => go('?daily=' + today());
 const randomLevel = () => go('?level=' + newSeed());

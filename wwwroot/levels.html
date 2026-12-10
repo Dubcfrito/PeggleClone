@@ -97,7 +97,7 @@
 <div class="wrap">
   <div class="scroll"><table><thead><tr id="head"><th class="lvl" scope="col">Level</th></tr></thead><tbody id="body"></tbody></table>
     <div id="status">Loading…</div></div>
-  <div class="legend"><i></i> the level's own character · names in green are you</div>
+  <div class="legend"><i></i> the level's own character · names in green are you · 👶 set with Baby Mode</div>
 </div>
 <script src="game.js"></script>
 <script src="art.js"></script>
@@ -143,7 +143,7 @@ function render() {
       for (const p of data.powers) {
         const best = l.best[p], own = p === l.power;
         const a = el('a', { href: href(l.id, p, l.power), title: `Play ${titleOf(l.id)} as ${CHARACTERS[p].name}` });
-        if (best) a.append(el('span', { className: 'pts', textContent: best.score.toLocaleString() }), el('span', { className: 'name', textContent: best.player }));
+        if (best) a.append(el('span', { className: 'pts', textContent: `${best.baby ? '👶 ' : ''}${best.score.toLocaleString()}`, title: best.baby ? 'Set with Baby Mode' : '' }), el('span', { className: 'name', textContent: best.player }));
         else a.append(el('span', { className: 'play', textContent: 'Play' }));
         if (own) a.append(el('span', { className: 'own-tag', textContent: '★ OWN' }));
         tr.append(el('td', { className: `c${own ? ' own' : ''}${best?.player === me ? ' me' : ''}` }, a));

@@ -103,7 +103,7 @@ app.MapGet("/api/levels", () =>
             best = byBoard[id].GroupBy(PowerOf).ToDictionary(g => g.Key, g =>
             {
                 var b = g.OrderByDescending(s => s.Value).ThenBy(s => s.At).First();
-                return new { player = b.Player, score = b.Value };
+                return new { player = b.Player, score = b.Value, baby = b.Baby };
             }),
         }),
     });
@@ -118,15 +118,16 @@ app.MapPost("/api/scores", (ScoreIn s) =>
         return Results.BadRequest("bad score");
     // Scores are not verified: the game runs in the browser. This only stops junk input.
     var power = s.Power ?? LevelOf(board).Power;
-    store.Add(new Score(player, board, s.Score, s.Won, DateTime.UtcNow, power));
+    store.Add(new Score(player, board, s.Score, s.Won, DateTime.UtcNow, power, s.Baby));
     return Results.Json(store.Standings(board, x => PowerOf(x) == power));
 }).RequireRateLimiting("post");
 
 app.Run();
 
-record ScoreIn(string? Player, string? Board, int Score, bool Won, string? Power = null);
+record ScoreIn(string? Player, string? Board, int Score, bool Won, string? Power = null, bool Baby = false);
 // Power: the character played (null on scores saved before characters could be picked).
-record Score(string Player, string Board, int Value, bool Won, DateTime At, string? Power = null);
+// Baby: played with Baby Mode on (the full-length aim guide) for at least one shot; boards show a 👶.
+record Score(string Player, string Board, int Value, bool Won, DateTime At, string? Power = null, bool Baby = false);
 
 // Scores kept in memory and appended to a JSON-lines file, so a restart loses nothing.
 class ScoreStore
@@ -158,10 +159,11 @@ class ScoreStore
             return new
             {
                 level = all.Where(s => s.Board == board && mine(s)).GroupBy(s => s.Player)
-                    .Select(g => new { player = g.Key, score = g.Max(s => s.Value) })
+                    .Select(g => g.OrderByDescending(s => s.Value).ThenBy(s => s.At).First())
+                    .Select(s => new { player = s.Player, score = s.Value, baby = s.Baby })
                     .OrderByDescending(x => x.score).Take(20).ToList(),
                 allTime = all.OrderByDescending(s => s.Value).Take(10)
-                    .Select(s => new { player = s.Player, board = s.Board, score = s.Value }).ToList(),
+                    .Select(s => new { player = s.Player, board = s.Board, score = s.Value, baby = s.Baby }).ToList(),
             };
     }
 }
