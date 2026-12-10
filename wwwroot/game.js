@@ -405,6 +405,38 @@ function collideBucket(g, ball, covered) {
   return touched;
 }
 
+// The angle whose free flight (no pegs: the per-step gravity of moveBall) passes through the field
+// point (tx, ty), so the mouse marks where the ball arrives rather than where the barrel points.
+// Of the reachable angles it takes the most direct; an unreachable point gets the nearest miss.
+function aimAt(tx, ty, maxAngle) {
+  const dx = Math.abs(tx - LAUNCHER.x), side = tx < LAUNCHER.x ? -1 : 1;
+  // How far the shot is below the target (+) or above it (-) when it reaches the target's column.
+  const miss = a => {
+    let [x, y] = launchPoint(a), [vx, vy] = launchVelocity(a);
+    x -= LAUNCHER.x;
+    if (x >= dx) return y - ty;
+    for (let i = 0; i < 240 * 4 && y < H + 200; i++) {
+      vy += GRAVITY * STEP; x += vx * STEP; y += vy * STEP;
+      if (x >= dx) return y - ty;
+    }
+    return Infinity; // never got there: far too steep
+  };
+  if (dx < 1) return 0;
+  const N = 145;
+  let prev = 0, prevM = miss(0), best = 0, bestM = Math.abs(prevM);
+  for (let i = 1; i <= N; i++) {
+    const a = (maxAngle * i) / N, m = miss(a);
+    if (prevM > 0 && m <= 0 && Number.isFinite(prevM)) { // crossed the target: bisect
+      let lo = prev, hi = a;
+      for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (miss(mid) > 0) lo = mid; else hi = mid; }
+      return side * (lo + hi) / 2;
+    }
+    if (Math.abs(m) < bestM) { best = a; bestM = Math.abs(m); }
+    prev = a; prevM = m;
+  }
+  return side * best;
+}
+
 // Where a shot at this angle will go, using exactly the per-step physics of step() (pegs and
 // the moving bucket), without lighting anything. Returns every step's position and the indices
 // where it bounced; stops tailSteps after the last bounce asked for.
@@ -628,7 +660,7 @@ function shareText(g, title, url) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth, lidPoints, bucketCovered,
+    W, H, PEG_R, BALL_R, STEP, GRAVITY, MAX_BOUNCE_SPEED, BRICK_HALF, BRICK_R, SPIN_STOP, SPIN_TIME, SPIN_SLICES, contact, spinAngle, predictPath, aimAt, BUCKET_Y, RAMP_W, RAMP_H, RAMP_R, CHARACTERS, makeRng, createGame, shoot, step, bucketX, bucketWidth, lidPoints, bucketCovered,
     multiplier, shareText, rank, hitPeg, lastOrangeAhead, postXs, domeXs, postY, POST_R, HOLE_W, HOLE_POINTS, CLEAR_HOLE, STYLES, FREE_BALL_AT,
     PEG_POINTS, FEVER_POINTS, FIRE_R, GOLD, ZAP, MAGNET_RANGE, zapTargets, pegPose, posePegs, wrapX, DRIFT_PAD, DRIFT_SPAN,
   };

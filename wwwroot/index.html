@@ -418,9 +418,9 @@ async function share() {
 const clamp = a => Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a));
 function aim(e) {
   const r = canvas.getBoundingClientRect();
-  const x = (e.clientX - r.left) * VW / r.width - FX - LAUNCHER.x;
-  const y = (e.clientY - r.top) * CH / r.height - TOP - FY - LAUNCHER.y;
-  angle = clamp(Math.atan2(x, Math.max(y, 1)));
+  const x = (e.clientX - r.left) * VW / r.width - FX;
+  const y = (e.clientY - r.top) * CH / r.height - TOP - FY;
+  angle = clamp(aimAt(x, y, MAX_ANGLE)); // the arc passes through the crosshair, not just the barrel
 }
 // Mouse: point to aim, click to shoot. Touch: drag anywhere to swing the aim (so the finger never
 // hides the guide), tap to shoot.

@@ -574,3 +574,15 @@ for (const mode of ['plain', 'fire', 'ghost']) {
   assert.strictEqual(caught, mode === 'plain', `${mode}: caught=${caught}`);
   if (mode !== 'plain') assert(bounced, `${mode} ball should bounce off the lid`);
 }
+
+// Mouse aim: on an empty board the shot at aimAt's angle passes through the aimed-at point.
+{
+  const g = G.createGame('aim', { name: '', power: 'multi', balls: 10, pegs: [] });
+  for (const [tx, ty] of [[400, 300], [150, 120], [700, 500], [60, 560], [520, 80], [400, 590], [300, 40]]) {
+    const a = G.aimAt(tx, ty, 1.45);
+    const { pts } = G.predictPath(g, a, 0, 240 * 4, 1);
+    const near = Math.min(...pts.map(([x, y]) => Math.hypot(x - tx, y - ty)));
+    assert.ok(near < 4, `aim at ${tx},${ty}: closest pass ${near.toFixed(1)}px (angle ${a.toFixed(3)})`);
+  }
+}
+console.log('aimAt ok');
