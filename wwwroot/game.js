@@ -8,7 +8,7 @@ const BRICK_R = 7, BRICK_HALF = 16;
 // nothing leaves a bounce faster than MAX_BOUNCE_SPEED, so a long fall can't fling the ball across the board.
 // Softer touches are damped harder so a resting ball settles; the bounce eases smoothly from
 // SOFT_BOUNCE (a touch) to BOUNCE (an impact of SOFT_SPEED or more), so no impact speed is a cliff.
-const GRAVITY = 850, LAUNCH_SPEED = 650, BOUNCE = 0.77, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
+const GRAVITY = 816, LAUNCH_SPEED = 650, BOUNCE = 0.80, SOFT_BOUNCE = 0.3, SOFT_SPEED = 80;
 const FRICTION = 0.06, MAX_BOUNCE_SPEED = 740;
 // Curved bricks are rails: they soak up most of a hit and have no grip, so the ball settles onto the curve and glides along it.
 const RAIL_BOUNCE = 0.4;
